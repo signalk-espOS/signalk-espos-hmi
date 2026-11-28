@@ -64,6 +64,7 @@ async function main(): Promise<void> {
   let renderer: Renderer | null = null;
   let loadingRenderer: Promise<Renderer> | null = null;
   let pollSeq = 0;
+  let appliedPollSeq = 0;
   let generation = 0;
   let unsubscribe: Unsubscribe | undefined;
   let events: EventSource | null = null;
@@ -177,8 +178,10 @@ async function main(): Promise<void> {
       // keeps what is shown until the next poll.
       if ((err as Error).message !== "HTTP 404") return;
     }
-    // A slower, older answer never replaces a newer one.
-    if (mine === generation && seq === pollSeq) {
+    // A slower, older answer never replaces a newer one, but an answer that
+    // outlasts the poll interval still counts.
+    if (mine === generation && seq > appliedPollSeq) {
+      appliedPollSeq = seq;
       renderer?.setNotifications(notificationRows(tree));
     }
   };
