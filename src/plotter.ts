@@ -48,7 +48,7 @@ export function buildPlotterManifest(version: string): PlotterManifest {
     version,
     apiVersion: "1",
     requires: ["widgets", "panels.iframe", "signalk.stream"],
-    optional: ["signalk.put", "nightMode"],
+    optional: ["signalk.put", "nightMode", "display"],
     widgets: TILE_SIZES.map((size) => ({
       id: `tile-${size}`,
       title: TILE_TITLES[size],

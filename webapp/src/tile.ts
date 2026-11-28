@@ -32,6 +32,11 @@ const MODE_PATH = "environment.mode";
 // notifications is read from the server, as the designer does.
 const NOTIFICATIONS = "notifications";
 const NOTIFICATION_POLL_MS = 3000;
+// The tiles' glass when the chartplotter leaves the panels' look to each
+// widget.
+const DEFAULT_GLASS = 0.7;
+// Below this a white tile over a busy chart can no longer be read.
+const MIN_GLASS = 0.35;
 
 const canvas = document.getElementById("canvas") as HTMLCanvasElement;
 const notice = document.getElementById("notice") as HTMLDivElement;
@@ -68,10 +73,37 @@ async function main(): Promise<void> {
   let skNight = false;
   const canPut = client.hasCapability("signalk.put");
   const hostHasNight = client.hasCapability("nightMode");
+  const hostHasDisplay = client.hasCapability("display");
+  let hostScheme: "light" | "dark" | null = null;
+  let glass = DEFAULT_GLASS;
 
+  /** Night first, then the chartplotter's light or dark theme. */
   const theme = (): void => {
     const night = hostHasNight ? hostNight : skNight;
-    renderer?.setTheme(night ? "night" : "auto");
+    renderer?.setTheme(
+      night
+        ? "night"
+        : hostScheme === "dark"
+          ? "dark"
+          : hostScheme === "light"
+            ? "day"
+            : "auto",
+    );
+  };
+
+  /** Takes the chartplotter's theme and panel opacity. */
+  const followDisplay = (state: unknown): void => {
+    const d = state as { colorScheme?: unknown; panelOpacity?: unknown };
+    hostScheme =
+      d.colorScheme === "dark" || d.colorScheme === "light"
+        ? d.colorScheme
+        : null;
+    glass =
+      typeof d.panelOpacity === "number" && Number.isFinite(d.panelOpacity)
+        ? Math.min(1, Math.max(MIN_GLASS, d.panelOpacity))
+        : DEFAULT_GLASS;
+    renderer?.setGlass(glass);
+    theme();
   };
 
   /** Sizes the canvas to the frame and the renderer's factor to the screen. */
@@ -239,6 +271,8 @@ async function main(): Promise<void> {
         },
         // An alarm is acknowledged where it is shown in full, not here.
         () => undefined,
+        // The chart shows through around and behind the widgets.
+        true,
       );
       try {
         renderer = await loadingRenderer;
@@ -248,6 +282,8 @@ async function main(): Promise<void> {
       }
       if (mine !== generation) return;
     }
+    // Before the layout, so it is built once and in glass.
+    renderer.setGlass(glass);
     fit = null;
     place();
     renderer.setReadOnly(!(config.interactive && canPut));
@@ -301,6 +337,12 @@ async function main(): Promise<void> {
       theme();
     });
     hostNight = (await client.nightMode.get()).enabled;
+  }
+  if (hostHasDisplay) {
+    await client.subscribe(["display.changed"], (_name, params) => {
+      followDisplay(params);
+    });
+    followDisplay(await client.display.get());
   }
   await reload();
 }

@@ -56,6 +56,12 @@ TrueType text, so it stays sharp. That needs a renderer with
 `jlp_set_scale`; an older one draws at layout size and the browser
 scales the picture. The panel firmware draws as before.
 
+The chart shows through a tile: the widgets are drawn as frosted glass
+at the chartplotter's panel opacity, and follow its light or dark theme
+and its night mode. That needs a renderer with `jlp_set_glass`; an older
+one draws solid tiles. Any layout can ask for the same look on a panel
+or a browser display with `theme.style: "glass"`.
+
 ## Hardware
 
 A Raspberry Pi 5 or better, or any PC, with Chromium in kiosk mode:

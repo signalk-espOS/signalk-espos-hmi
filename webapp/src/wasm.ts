@@ -26,6 +26,10 @@ interface JlpModule {
   _jlp_set_read_only?(on: number): number;
   // Layout pixels to screen pixels, for sharp drawing on a dense screen.
   _jlp_set_scale?(scale: number): number;
+  // A canvas the page shows through; before _jlp_init only.
+  _jlp_set_see_through?(on: number): number;
+  // Widget tiles as glass at an opacity 0..255, or -1 for the layout's look.
+  _jlp_set_glass?(opacity: number): number;
   _malloc(n: number): number;
   _free(p: number): void;
   stringToUTF8(s: string, ptr: number, max: number): void;
@@ -59,6 +63,7 @@ export class Renderer {
     h: number,
     onPut: PutHandler,
     onAck: AckHandler,
+    seeThrough = false,
   ): Promise<Renderer> {
     const url = new URL("./wasm/jlp_wasm.js", document.baseURI).href;
     const imported = (await import(/* @vite-ignore */ url)) as {
@@ -80,6 +85,7 @@ export class Renderer {
       },
       jlpAck: (p) => onAck(p),
     });
+    if (seeThrough) mod._jlp_set_see_through?.(1);
     if (mod._jlp_init(w, h) !== 0) throw new Error("renderer did not start");
     return new Renderer(mod);
   }
@@ -129,6 +135,20 @@ export class Renderer {
   setScale(scale: number): boolean {
     const fn = this.mod._jlp_set_scale?.bind(this.mod);
     return fn ? fn(scale) === 1 : false;
+  }
+
+  /**
+   * Draws widget tiles as glass at `opacity` (0..1), or as the layout says
+   * with null. Rebuilds the layout shown. False when the bundle cannot.
+   */
+  setGlass(opacity: number | null): boolean {
+    const fn = this.mod._jlp_set_glass?.bind(this.mod);
+    if (!fn) return false;
+    const v =
+      opacity === null
+        ? -1
+        : Math.round(Math.min(1, Math.max(0, opacity)) * 255);
+    return fn(v) === 1;
   }
 
   /** Shows the screen with this id, as a tap on its tab would. */
