@@ -57,6 +57,8 @@ async function main(): Promise<void> {
   let view: TileView | null = null;
   let fit: TileFit | null = null;
   let renderer: Renderer | null = null;
+  let loadingRenderer: Promise<Renderer> | null = null;
+  let pollSeq = 0;
   let generation = 0;
   let unsubscribe: Unsubscribe | undefined;
   let events: EventSource | null = null;
@@ -134,13 +136,19 @@ async function main(): Promise<void> {
   };
 
   const pollNotifications = async (mine: number): Promise<void> => {
+    const seq = ++pollSeq;
     let tree: unknown = {};
     try {
       tree = await json<unknown>(skUrl(NOTIFICATIONS));
-    } catch {
-      // No notifications yet: the server answers 404.
+    } catch (err) {
+      // No notifications yet: the server answers 404. Any other failure
+      // keeps what is shown until the next poll.
+      if ((err as Error).message !== "HTTP 404") return;
     }
-    if (mine === generation) renderer?.setNotifications(notificationRows(tree));
+    // A slower, older answer never replaces a newer one.
+    if (mine === generation && seq === pollSeq) {
+      renderer?.setNotifications(notificationRows(tree));
+    }
   };
 
   const follow = async (layout: Layout, mine: number): Promise<void> => {
@@ -218,7 +226,8 @@ async function main(): Promise<void> {
     }
     view = next;
     if (!renderer) {
-      renderer = await Renderer.load(
+      // One renderer per canvas, even when reloads overlap.
+      loadingRenderer ??= Renderer.load(
         canvas,
         view.w,
         view.h,
@@ -231,6 +240,12 @@ async function main(): Promise<void> {
         // An alarm is acknowledged where it is shown in full, not here.
         () => undefined,
       );
+      try {
+        renderer = await loadingRenderer;
+      } catch (err) {
+        loadingRenderer = null;
+        throw err;
+      }
       if (mine !== generation) return;
     }
     fit = null;

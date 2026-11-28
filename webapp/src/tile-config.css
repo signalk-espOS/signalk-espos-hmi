@@ -69,6 +69,10 @@ h2 {
   font-size: 14px;
 }
 
+.hint.error {
+  color: #c62828;
+}
+
 .actions {
   display: flex;
   gap: 12px;

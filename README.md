@@ -52,7 +52,9 @@ chartplotter's signed-in user.
 
 On a dense screen (a Retina display, or a tile larger than its screen
 was designed) the tile draws at the screen's own resolution, with
-TrueType text, so it stays sharp. The panel firmware draws as before.
+TrueType text, so it stays sharp. That needs a renderer with
+`jlp_set_scale`; an older one draws at layout size and the browser
+scales the picture. The panel firmware draws as before.
 
 ## Hardware
 

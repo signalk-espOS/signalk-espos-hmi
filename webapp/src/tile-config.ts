@@ -66,12 +66,15 @@ async function main(): Promise<void> {
   }
   let layout: Layout | null = null;
   let layoutError: string | null = null;
+  let loading = false;
+  let saveError: string | null = null;
 
   const loadLayout = async (): Promise<void> => {
     const display = draft.display;
     layout = null;
     layoutError = null;
     if (display === "") return;
+    loading = true;
     try {
       const read = await json<Layout>(
         `${PLUGIN}/displays/${encodeURIComponent(display)}/layout`,
@@ -81,6 +84,7 @@ async function main(): Promise<void> {
     } catch (err) {
       if (display === draft.display) layoutError = (err as Error).message;
     }
+    if (display === draft.display) loading = false;
   };
 
   const render = (): void => {
@@ -94,7 +98,9 @@ async function main(): Promise<void> {
           (id) => {
             draft.display = id;
             draft.screen = "";
-            void loadLayout().then(render);
+            const read = loadLayout();
+            render();
+            void read.then(render);
           },
         ),
       );
@@ -127,9 +133,11 @@ async function main(): Promise<void> {
       parts.push(
         el("p", {
           className: "hint",
-          textContent: layoutError
-            ? `The layout could not be read: ${layoutError}`
-            : "No display is set up in espOS HMI.",
+          textContent: loading
+            ? "Reading the layout…"
+            : layoutError
+              ? `The layout could not be read: ${layoutError}`
+              : "No display is set up in espOS HMI.",
         }),
       );
     }
@@ -154,6 +162,8 @@ async function main(): Promise<void> {
     });
     save.disabled = !layout;
     save.addEventListener("click", () => {
+      if (!layout) return;
+      saveError = null;
       const screen =
         layout?.screens.find((s) => s.id === draft.screen)?.id ??
         layout?.screens[0]?.id ??
@@ -166,13 +176,22 @@ async function main(): Promise<void> {
         })
         .then(() => client.call("ui.closePanel"))
         .catch((err: unknown) => {
-          console.warn("[tile] settings not saved:", err);
+          saveError = (err as Error).message;
+          render();
         });
     });
     const cancel = el("button", { type: "button", textContent: "Cancel" });
     cancel.addEventListener("click", () => {
       client.call("ui.closePanel").catch(() => undefined);
     });
+    if (saveError !== null) {
+      parts.push(
+        el("p", {
+          className: "hint error",
+          textContent: `Not saved: ${saveError}`,
+        }),
+      );
+    }
     parts.push(el("div", { className: "actions" }, cancel, save));
     root.replaceChildren(...parts);
   };

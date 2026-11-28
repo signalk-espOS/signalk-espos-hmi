@@ -75,14 +75,11 @@ export default function (app: ServerAPI): Plugin {
 
   const pings = new Map<Response, NodeJS.Timeout>();
 
-  // The server keeps a provider for its lifetime and has no way to remove
-  // one, so it is registered once and answers nothing while stopped.
+  // The server drops a plugin's providers when it stops it, so each start
+  // registers again; a provider still asked while stopped answers nothing.
   let running = false;
-  let providerRegistered = false;
   const plotterManifest = buildPlotterManifest(version);
   const registerPlotterTiles = (): void => {
-    if (providerRegistered) return;
-    providerRegistered = true;
     const refuse = (): Promise<never> =>
       Promise.reject(new Error(`${PLUGIN_ID} tiles are read-only`));
     try {

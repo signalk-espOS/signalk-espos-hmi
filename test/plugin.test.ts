@@ -159,10 +159,12 @@ describe("plugin", () => {
     await expect(
       provider.methods.getResource("signalk-espos-hmi"),
     ).rejects.toThrow();
-    // A restart registers no second provider: the server cannot drop one.
+    // The server drops a stopped plugin's providers; a restart registers anew.
+    providers = [];
     await plugin.start({}, () => undefined);
-    expect(providers).toHaveLength(1);
-    expect(Object.keys(await provider.methods.listResources({}))).toEqual([
+    const again = providers[0];
+    if (!again) throw new Error("no provider after restart");
+    expect(Object.keys(await again.methods.listResources({}))).toEqual([
       "signalk-espos-hmi",
     ]);
   });
