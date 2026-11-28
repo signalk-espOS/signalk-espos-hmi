@@ -24,6 +24,8 @@ interface JlpModule {
   _jlp_set_theme?(mode: number): number;
   _jlp_pointer?(x: number, y: number, pressed: number): void;
   _jlp_set_read_only?(on: number): number;
+  // Layout pixels to screen pixels, for sharp drawing on a dense screen.
+  _jlp_set_scale?(scale: number): number;
   _malloc(n: number): number;
   _free(p: number): void;
   stringToUTF8(s: string, ptr: number, max: number): void;
@@ -113,6 +115,20 @@ export class Renderer {
   setReadOnly(on: boolean): boolean {
     const fn = this.mod._jlp_set_read_only?.bind(this.mod);
     return fn ? fn(on ? 1 : 0) === 1 : false;
+  }
+
+  /** True when the bundle draws a layout at another size than its own. */
+  get scalable(): boolean {
+    return typeof this.mod._jlp_set_scale === "function";
+  }
+
+  /**
+   * Draws every layout pixel as `scale` screen pixels from the next
+   * layout on, and rebuilds the one shown. False when the bundle cannot.
+   */
+  setScale(scale: number): boolean {
+    const fn = this.mod._jlp_set_scale?.bind(this.mod);
+    return fn ? fn(scale) === 1 : false;
   }
 
   /** Shows the screen with this id, as a tap on its tab would. */
