@@ -83,12 +83,28 @@ export function checkLayout(body: unknown): LayoutCheck {
 }
 
 /** Every Signal K path a layout binds, sub-bars included. */
+/** The second paths of the level widgets: a tank's capacity, a
+ *  battery's voltage, current and time remaining, a trend's second line. */
+const SIDE_BINDS = [
+  "capacity_bind",
+  "voltage_bind",
+  "current_bind",
+  "time_bind",
+  "bind2",
+] as const;
+
 export function boundPaths(layout: Layout): string[] {
   const paths = new Set<string>();
   for (const s of layout.screens) {
     for (const w of s.widgets) {
       if (typeof w.bind === "string" && !w.bind.startsWith("@")) {
         paths.add(w.bind);
+      }
+      for (const key of SIDE_BINDS) {
+        const bind = w[key];
+        if (typeof bind === "string" && bind !== "" && !bind.startsWith("@")) {
+          paths.add(bind);
+        }
       }
       if (Array.isArray(w.bars)) {
         for (const b of w.bars as unknown[]) {
