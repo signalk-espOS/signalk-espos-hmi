@@ -9,6 +9,9 @@
 #
 # JLP_WASM_REF is a pinned commit, not main: a release ships the renderer
 # this page was written against, and taking a newer one is a commit here.
+# .github/workflows/track-wasm.yml opens that commit as a pull request after
+# each release of the renderer; keep the line below in its shape, which that
+# workflow edits.
 #
 # Only a release build (REQUIRE_WASM=1) fails without a bundle. The Signal K
 # plugin registry builds with no network, and its tests never load the
@@ -20,7 +23,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="${JLP_WASM_DIR:-${REPO_ROOT}/../espos-p4-cockpit-wasm/public}"
 DEST="${REPO_ROOT}/webapp/public/wasm"
 JLP_WASM_REF="${JLP_WASM_REF:-e1178f7e2988579605f0078f47a26c6ed3e99698}"
-RAW_BASE="${JLP_WASM_URL:-https://raw.githubusercontent.com/dirkwa/espos-p4-cockpit-wasm/${JLP_WASM_REF}/public}"
+RAW_BASE="${JLP_WASM_URL:-https://raw.githubusercontent.com/signalk-espOS/espos-p4-cockpit-wasm/${JLP_WASM_REF}/public}"
 
 flag="$(printf '%s' "${REQUIRE_WASM:-}" | tr '[:upper:]' '[:lower:]')"
 required() { [[ "${flag}" =~ ^(1|true|yes|on)$ ]]; }

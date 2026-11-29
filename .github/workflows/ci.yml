@@ -28,3 +28,20 @@ jobs:
       # npm run test:integration then asks the plugin's own routes.
       enable-signalk-integration: true
       signalk-server-versions: '["latest"]'
+
+  # The build tolerates a missing renderer so the Signal K plugin registry
+  # can build offline; only a release requires it. Check here that the pinned
+  # one can still be fetched, so a pin pull request (track-wasm.yml) proves
+  # the bundle before a release depends on it.
+  wasm-bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/copy-wasm.sh
+        env:
+          REQUIRE_WASM: "1"
