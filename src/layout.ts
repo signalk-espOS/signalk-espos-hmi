@@ -82,7 +82,6 @@ export function checkLayout(body: unknown): LayoutCheck {
   return { ok: true, layout: body as Layout, widgets };
 }
 
-/** Every Signal K path a layout binds, sub-bars included. */
 /** The second paths of the level widgets: a tank's capacity, a
  *  battery's voltage, current and time remaining, a trend's second line. */
 const SIDE_BINDS = [
@@ -93,6 +92,88 @@ const SIDE_BINDS = [
   "bind2",
 ] as const;
 
+/** The paths a sailing instrument reads, as the firmware's
+ *  sail_widgets.cpp picks them from the widget's options. These kinds take
+ *  no bind. The heel reads fields of navigation.attitude, which the page
+ *  feeds as "navigation.attitude#roll" (see fieldValues). */
+export function fixedPaths(w: LayoutWidget): string[] {
+  switch (w.type) {
+    case "wind": {
+      const trueWind = w.true_wind !== false;
+      const target = w.target_angle === true;
+      const out = [
+        "environment.wind.angleApparent",
+        "environment.wind.speedApparent",
+      ];
+      if (trueWind || target) out.push("environment.wind.angleTrueWater");
+      if (trueWind) out.push("environment.wind.speedTrue");
+      if (target) out.push("performance.targetAngle");
+      return out;
+    }
+    case "compass": {
+      const mag = w.heading_ref !== "true";
+      const markers = Array.isArray(w.markers)
+        ? (w.markers as unknown[])
+        : ["cog", "waypoint"];
+      const out = [
+        mag ? "navigation.headingMagnetic" : "navigation.headingTrue",
+      ];
+      if (markers.includes("cog")) {
+        out.push(
+          mag
+            ? "navigation.courseOverGroundMagnetic"
+            : "navigation.courseOverGroundTrue",
+        );
+      }
+      if (markers.includes("waypoint")) {
+        out.push(
+          mag
+            ? "navigation.course.calcValues.bearingMagnetic"
+            : "navigation.course.calcValues.bearingTrue",
+        );
+      }
+      if (markers.includes("wind")) {
+        out.push(
+          mag
+            ? "environment.wind.directionMagnetic"
+            : "environment.wind.directionTrue",
+        );
+      }
+      return out;
+    }
+    case "heel":
+      return ["navigation.attitude"];
+    case "performance":
+      return [
+        "navigation.speedThroughWater",
+        "performance.polarSpeed",
+        "performance.velocityMadeGood",
+      ];
+    case "rudder":
+      return ["steering.rudderAngle"];
+    default:
+      return [];
+  }
+}
+
+/** The numeric members of an object value, keyed "path#field" as the
+ *  renderer's field subjects are (navigation.attitude#roll). */
+export function fieldValues(
+  path: string,
+  value: unknown,
+): Array<[string, number]> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return [];
+  }
+  const out: Array<[string, number]> = [];
+  for (const [field, v] of Object.entries(value)) {
+    if (typeof v === "number") out.push([`${path}#${field}`, v]);
+  }
+  return out;
+}
+
+/** Every Signal K path a layout reads: binds, sub-bars, the level widgets'
+ *  second paths and the sailing instruments' fixed paths. */
 export function boundPaths(layout: Layout): string[] {
   const paths = new Set<string>();
   for (const s of layout.screens) {
@@ -114,6 +195,7 @@ export function boundPaths(layout: Layout): string[] {
           }
         }
       }
+      for (const p of fixedPaths(w)) paths.add(p);
     }
   }
   return [...paths];

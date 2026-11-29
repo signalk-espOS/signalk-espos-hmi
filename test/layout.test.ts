@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { boundPaths, checkLayout, MAX_LAYOUT_BYTES } from "../src/layout.js";
+import {
+  boundPaths,
+  checkLayout,
+  fieldValues,
+  fixedPaths,
+  MAX_LAYOUT_BYTES,
+} from "../src/layout.js";
 
 const ok = {
   schema: 1,
@@ -125,5 +131,71 @@ describe("checkLayout widgets", () => {
         screens: [{ id: "m", widgets: [{ type: "label" }] }],
       }).ok,
     ).toBe(false);
+  });
+});
+
+describe("boundPaths of the sailing instruments", () => {
+  it("lists the paths each one reads with its options", () => {
+    const r = checkLayout({
+      schema: 1,
+      name: "Sail",
+      screens: [
+        {
+          id: "s",
+          widgets: [
+            { type: "wind", id: "w", true_wind: false, target_angle: true },
+            { type: "compass", id: "c", heading_ref: "true", markers: ["cog"] },
+            { type: "heel", id: "h" },
+            { type: "rudder", id: "r" },
+          ],
+        },
+      ],
+    });
+    if (!r.ok) throw new Error(r.err);
+    expect(boundPaths(r.layout).sort()).toEqual([
+      "environment.wind.angleApparent",
+      "environment.wind.angleTrueWater",
+      "environment.wind.speedApparent",
+      "navigation.attitude",
+      "navigation.courseOverGroundTrue",
+      "navigation.headingTrue",
+      "performance.targetAngle",
+      "steering.rudderAngle",
+    ]);
+  });
+
+  it("reads the default compass markers and the true wind", () => {
+    expect(fixedPaths({ type: "compass", id: "c" })).toEqual([
+      "navigation.headingMagnetic",
+      "navigation.courseOverGroundMagnetic",
+      "navigation.course.calcValues.bearingMagnetic",
+    ]);
+    expect(fixedPaths({ type: "wind", id: "w" })).toEqual([
+      "environment.wind.angleApparent",
+      "environment.wind.speedApparent",
+      "environment.wind.angleTrueWater",
+      "environment.wind.speedTrue",
+    ]);
+  });
+});
+
+describe("fieldValues", () => {
+  it("keys the numeric members of an object as path#field", () => {
+    expect(
+      fieldValues("navigation.attitude", {
+        roll: 0.1,
+        pitch: -0.02,
+        yaw: null,
+      }),
+    ).toEqual([
+      ["navigation.attitude#roll", 0.1],
+      ["navigation.attitude#pitch", -0.02],
+    ]);
+  });
+
+  it("ignores scalars, arrays and null", () => {
+    expect(fieldValues("a", 1)).toEqual([]);
+    expect(fieldValues("a", [1, 2])).toEqual([]);
+    expect(fieldValues("a", null)).toEqual([]);
   });
 });

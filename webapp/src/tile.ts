@@ -10,7 +10,7 @@ import {
   type Unsubscribe,
 } from "signalk-plotterext-bus/extension";
 
-import { boundPaths, type Layout } from "../../src/layout.js";
+import { boundPaths, fieldValues, type Layout } from "../../src/layout.js";
 import {
   fitTile,
   notificationRows,
@@ -199,6 +199,10 @@ async function main(): Promise<void> {
       }
       if (typeof ev.value === "number" || typeof ev.value === "boolean") {
         renderer?.setValue(ev.path, ev.value);
+      } else {
+        for (const [key, n] of fieldValues(ev.path, ev.value)) {
+          renderer?.setValue(key, n);
+        }
       }
     });
     if (mine !== generation) {
