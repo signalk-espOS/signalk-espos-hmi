@@ -14,6 +14,7 @@ import {
 } from "./config.js";
 import { buildHello, type LayoutSource } from "./hello.js";
 import { checkLayout, type Layout } from "./layout.js";
+import { buildPlotterManifest } from "./plotter.js";
 import { findSwitches, findTanks, starterLayout } from "./starter.js";
 import { LayoutStore } from "./store.js";
 
@@ -74,6 +75,34 @@ export default function (app: ServerAPI): Plugin {
 
   const pings = new Map<Response, NodeJS.Timeout>();
 
+  // The server drops a plugin's providers when it stops it, so each start
+  // registers again; a provider still asked while stopped answers nothing.
+  let running = false;
+  const plotterManifest = buildPlotterManifest(version);
+  const registerPlotterTiles = (): void => {
+    const refuse = (): Promise<never> =>
+      Promise.reject(new Error(`${PLUGIN_ID} tiles are read-only`));
+    try {
+      app.registerResourceProvider({
+        type: "plotterExtensions",
+        methods: {
+          listResources: () =>
+            Promise.resolve(running ? { [PLUGIN_ID]: plotterManifest } : {}),
+          getResource: (id: string) =>
+            running && id === PLUGIN_ID
+              ? Promise.resolve(plotterManifest)
+              : Promise.reject(
+                  new Error(`No such plotterExtensions resource: ${id}`),
+                ),
+          setResource: refuse,
+          deleteResource: refuse,
+        },
+      });
+    } catch (err) {
+      app.error(`chartplotter tiles not offered: ${(err as Error).message}`);
+    }
+  };
+
   const send = (res: Response, text: string): void => {
     if (res.writableEnded) return;
     res.write(text);
@@ -132,6 +161,8 @@ export default function (app: ServerAPI): Plugin {
     schema: () => schema,
 
     start: (raw: unknown) => {
+      running = true;
+      registerPlotterTiles();
       const parsed = parseSettings(raw);
       ({ settings, brokenLinks } = parsed);
       // Layouts are stored by address. One made from the name would move
@@ -150,6 +181,7 @@ export default function (app: ServerAPI): Plugin {
     },
 
     stop: () => {
+      running = false;
       for (const ping of pings.values()) clearInterval(ping);
       pings.clear();
       for (const set of listeners.values()) {

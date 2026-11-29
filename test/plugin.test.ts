@@ -1,10 +1,16 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { Plugin, PluginRouter, ServerAPI } from "@signalk/server-api";
+import type {
+  Plugin,
+  PluginRouter,
+  ResourceProvider,
+  ServerAPI,
+} from "@signalk/server-api";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import createPlugin from "../src/index.js";
+import type { PlotterManifest } from "../src/plotter.js";
 
 type Handler = (req: FakeReq, res: FakeRes) => unknown;
 
@@ -71,6 +77,7 @@ describe("plugin", () => {
   let plugin: Plugin;
   let status = "";
   let saved: unknown;
+  let providers: ResourceProvider[] = [];
   const routes = new Map<string, Handler>();
 
   const call = async (key: string, r: FakeReq): Promise<FakeRes> => {
@@ -85,7 +92,11 @@ describe("plugin", () => {
     dir = await mkdtemp(path.join(tmpdir(), "espos-hmi-"));
     routes.clear();
     saved = undefined;
+    providers = [];
     const app = {
+      registerResourceProvider: (p: ResourceProvider) => {
+        providers.push(p);
+      },
       getDataDirPath: () => dir,
       getSelfPath: () => undefined,
       setPluginStatus: (s: string) => {
@@ -124,6 +135,38 @@ describe("plugin", () => {
         },
       ],
     });
+  });
+
+  it("offers its tiles to chartplotters while running", async () => {
+    expect(providers.map((p) => p.type)).toEqual(["plotterExtensions"]);
+    const provider = providers[0];
+    if (!provider) throw new Error("no provider");
+    const listed = (await provider.methods.listResources({})) as Record<
+      string,
+      PlotterManifest
+    >;
+    const manifest = listed["signalk-espos-hmi"];
+    expect(manifest?.apiVersion).toBe("1");
+    expect(manifest?.widgets.map((w) => w.size)).toEqual([
+      "1x1",
+      "2x1",
+      "1x2",
+      "2x2",
+    ]);
+    expect(manifest?.widgets[0]?.url).toBe("/signalk-espos-hmi/tile.html");
+    await plugin.stop();
+    expect(await provider.methods.listResources({})).toEqual({});
+    await expect(
+      provider.methods.getResource("signalk-espos-hmi"),
+    ).rejects.toThrow();
+    // The server drops a stopped plugin's providers; a restart registers anew.
+    providers = [];
+    await plugin.start({}, () => undefined);
+    const again = providers[0];
+    if (!again) throw new Error("no provider after restart");
+    expect(Object.keys(await again.methods.listResources({}))).toEqual([
+      "signalk-espos-hmi",
+    ]);
   });
 
   it("saves nothing for a fresh install", () => {

@@ -38,6 +38,30 @@ A display set to **show values only** never switches anything, whoever
 taps it. Its tabs and swipes still change the screen; lists on it do not
 scroll.
 
+## On the chart
+
+A chartplotter with Plotter Extensions (Freeboard-SK 3.5 or later) can
+show a screen of a display as a tile on the chart. In the chartplotter,
+press and hold an empty corner and pick **HMI tile** in the size that
+fits; press and hold the tile to choose the display and the screen. The
+tile shows only that screen's widgets, cut to their own size, so a screen
+made for the chart with one to four widgets fits best. Values come
+through the chartplotter's own Signal K connection. A tile shows values
+only unless **Switch from the chart** is set, and then it switches as the
+chartplotter's signed-in user.
+
+On a dense screen (a Retina display, or a tile larger than its screen
+was designed) the tile draws at the screen's own resolution, with
+TrueType text, so it stays sharp. That needs a renderer with
+`jlp_set_scale`; an older one draws at layout size and the browser
+scales the picture. The panel firmware draws as before.
+
+The chart shows through a tile: the widgets are drawn as frosted glass
+at the chartplotter's panel opacity, and follow its light or dark theme
+and its night mode. That needs a renderer with `jlp_set_glass`; an older
+one draws solid tiles. Any layout can ask for the same look on a panel
+or a browser display with `theme.style: "glass"`.
+
 ## Hardware
 
 A Raspberry Pi 5 or better, or any PC, with Chromium in kiosk mode:
