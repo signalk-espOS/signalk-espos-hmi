@@ -100,6 +100,20 @@ export const WIDGET_CATALOG: Record<string, { fields: string[] }> = {
       "stats",
     ],
   },
+  wind: {
+    fields: [
+      ...COMMON,
+      "label",
+      "display",
+      "range",
+      "true_wind",
+      "target_angle",
+    ],
+  },
+  compass: { fields: [...COMMON, "label", "heading_ref", "markers"] },
+  heel: { fields: [...COMMON, "label", "warn_heel"] },
+  performance: { fields: [...COMMON, "label", "display"] },
+  rudder: { fields: [...COMMON, "label", "max"] },
 };
 
 export type LayoutSource = "stored" | "starter";

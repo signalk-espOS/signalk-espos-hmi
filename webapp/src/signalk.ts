@@ -2,6 +2,7 @@
 // and REST for writes. The page runs on the server's own origin, so the
 // signed-in user's session applies to both.
 
+import { fieldValues } from "../../src/layout.js";
 import type { NotificationRow, SkScalar } from "./wasm.js";
 
 export interface SkHandlers {
@@ -125,6 +126,10 @@ export class SkClient {
           typeof v.value === "boolean"
         ) {
           this.h.onValue(v.path, v.value);
+        } else {
+          for (const [key, n] of fieldValues(v.path, v.value)) {
+            this.h.onValue(key, n);
+          }
         }
       }
     }
