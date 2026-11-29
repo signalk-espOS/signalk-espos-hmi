@@ -70,6 +70,50 @@ describe("boundPaths", () => {
   });
 });
 
+describe("boundPaths of the level widgets", () => {
+  it("lists their second paths", () => {
+    const r = checkLayout({
+      schema: 1,
+      name: "Levels",
+      screens: [
+        {
+          id: "s",
+          widgets: [
+            {
+              type: "tank",
+              id: "t",
+              bind: "tanks.fuel.0.currentLevel",
+              capacity_bind: "tanks.fuel.0.capacity",
+            },
+            {
+              type: "battery",
+              id: "b",
+              bind: "electrical.batteries.house.capacity.stateOfCharge",
+              voltage_bind: "electrical.batteries.house.voltage",
+              current_bind: "",
+            },
+            {
+              type: "trend",
+              id: "d",
+              bind: "environment.wind.directionTrue",
+              bind2: "environment.wind.speedTrue",
+            },
+          ],
+        },
+      ],
+    });
+    if (!r.ok) throw new Error(r.err);
+    expect(boundPaths(r.layout).sort()).toEqual([
+      "electrical.batteries.house.capacity.stateOfCharge",
+      "electrical.batteries.house.voltage",
+      "environment.wind.directionTrue",
+      "environment.wind.speedTrue",
+      "tanks.fuel.0.capacity",
+      "tanks.fuel.0.currentLevel",
+    ]);
+  });
+});
+
 describe("checkLayout widgets", () => {
   it("refuses a widget without type and id", () => {
     expect(

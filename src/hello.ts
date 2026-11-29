@@ -61,6 +61,45 @@ export const WIDGET_CATALOG: Record<string, { fields: string[] }> = {
     ],
   },
   slider: { fields: [...COMMON, "label", "bind", "display", "min", "max"] },
+  tank: {
+    fields: [
+      ...COMMON,
+      "label",
+      "bind",
+      "style",
+      "fluid",
+      "capacity_bind",
+      "capacity",
+      "display",
+    ],
+  },
+  battery: {
+    fields: [
+      ...COMMON,
+      "label",
+      "bind",
+      "voltage_bind",
+      "current_bind",
+      "time_bind",
+    ],
+  },
+  lamp: { fields: [...COMMON, "label", "bind", "active"] },
+  trend: {
+    fields: [
+      ...COMMON,
+      "label",
+      "bind",
+      "display",
+      "window_s",
+      "invert",
+      "min",
+      "max",
+      "limit",
+      "bind2",
+      "display2",
+      "stats",
+    ],
+  },
 };
 
 export type LayoutSource = "stored" | "starter";
