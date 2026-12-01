@@ -128,6 +128,9 @@ export const WIDGET_CATALOG: Record<string, { fields: string[] }> = {
   heading_tape: {
     fields: [...COMMON, "label", "heading_ref", "markers", "span"],
   },
+  chart: {
+    fields: [...COMMON, "label", "chart", "zoom", "ais", "ais_range"],
+  },
 };
 
 export type LayoutSource = "stored" | "starter";

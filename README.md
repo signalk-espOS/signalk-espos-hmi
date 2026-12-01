@@ -38,6 +38,11 @@ A display set to **show values only** never switches anything, whoever
 taps it. Its tabs and swipes still change the screen; lists on it do not
 scroll.
 
+A `chart` widget draws the boat's charts and the AIS targets around it
+from [signalk-espos-charts](https://github.com/signalk-espOS/signalk-espos-charts)
+on the same server, as an espOS panel does. Without that plugin it shows
+the own vessel on a plain background.
+
 ## On the chart
 
 A chartplotter with Plotter Extensions (Freeboard-SK 3.5 or later) can

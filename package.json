@@ -58,6 +58,7 @@
     },
     "recommends": [
       "signalk-espos-hmi-designer",
+      "signalk-espos-charts",
       "signalk-espos-manager"
     ]
   },

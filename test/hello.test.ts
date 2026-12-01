@@ -24,6 +24,9 @@ describe("buildHello", () => {
   it("offers the helm widgets and history on tap", () => {
     expect(WIDGET_CATALOG).toHaveProperty("autopilot");
     expect(WIDGET_CATALOG).toHaveProperty("heading_tape");
+    expect(WIDGET_CATALOG.chart?.fields).toEqual(
+      expect.arrayContaining(["chart", "zoom", "ais", "ais_range"]),
+    );
     for (const kind of ["value", "arc", "bar"]) {
       expect(WIDGET_CATALOG[kind]?.fields).toContain("history_s");
     }
