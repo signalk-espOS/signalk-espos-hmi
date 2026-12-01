@@ -25,6 +25,47 @@ interface Delta {
 
 const NOTIFICATIONS = "notifications.";
 
+// A renderer call that outlasts this is reported failed: the panel gives
+// up after the same time, and a hung call must not hold back the next one
+// (standby among them).
+const API_TIMEOUT_MS = 3000;
+const API_PREFIX = "/signalk/v2/api/";
+
+/**
+ * A call to a Signal K v2 REST API, such as the autopilot's, as the
+ * signed-in user. Only PUT and POST, only below /signalk/v2/api/ on this
+ * server. True when the server answered 2xx in time.
+ */
+export async function skApi(
+  method: string,
+  path: string,
+  json: string,
+): Promise<boolean> {
+  const url = new URL(path, location.origin);
+  if (
+    (method !== "PUT" && method !== "POST") ||
+    url.origin !== location.origin ||
+    !url.pathname.startsWith(API_PREFIX)
+  ) {
+    console.warn(`[jlp] refused ${method} ${path}`);
+    return false;
+  }
+  try {
+    const r = await fetch(url, {
+      method,
+      credentials: "same-origin",
+      headers: json ? { "Content-Type": "application/json" } : {},
+      signal: AbortSignal.timeout(API_TIMEOUT_MS),
+      ...(json ? { body: json } : {}),
+    });
+    if (!r.ok) console.warn(`${method} ${url.pathname}: HTTP ${r.status}`);
+    return r.ok;
+  } catch (err) {
+    console.warn(`${method} ${url.pathname}: ${(err as Error).message}`);
+    return false;
+  }
+}
+
 export class SkClient {
   private ws: WebSocket | null = null;
   private paths: string[] = [];
@@ -127,6 +168,8 @@ export class SkClient {
           typeof v.value === "string"
         ) {
           this.h.onValue(v.path, v.value);
+        } else if (v.value === null) {
+          this.h.onValue(v.path, null);
         } else {
           for (const [key, n] of fieldValues(v.path, v.value)) {
             this.h.onValue(key, n);
@@ -169,33 +212,9 @@ export class SkClient {
     }
   }
 
-  /**
-   * A call to a Signal K v2 REST API, such as the autopilot's, as the
-   * signed-in user. Only the server's own /signalk/v2/api/ paths, only
-   * PUT and POST. True when the server answered 2xx.
-   */
-  async api(method: string, path: string, json: string): Promise<boolean> {
-    if (
-      (method !== "PUT" && method !== "POST") ||
-      !path.startsWith("/signalk/v2/api/") ||
-      path.includes("..")
-    ) {
-      console.warn(`[jlp] refused ${method} ${path}`);
-      return false;
-    }
-    try {
-      const r = await fetch(path, {
-        method,
-        credentials: "same-origin",
-        headers: json ? { "Content-Type": "application/json" } : {},
-        ...(json ? { body: json } : {}),
-      });
-      if (!r.ok) console.warn(`${method} ${path}: HTTP ${r.status}`);
-      return r.ok;
-    } catch (err) {
-      console.warn(`${method} ${path}: ${(err as Error).message}`);
-      return false;
-    }
+  /** A call to a Signal K v2 REST API; see skApi. */
+  api(method: string, path: string, json: string): Promise<boolean> {
+    return skApi(method, path, json);
   }
 
   /**

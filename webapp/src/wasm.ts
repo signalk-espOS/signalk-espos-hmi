@@ -1,7 +1,8 @@
 // The LVGL renderer: the espOS panel firmware's widget code compiled to
 // WebAssembly (espos-p4-cockpit-wasm). Only what this page calls is typed.
 
-export type SkScalar = number | boolean | string;
+/** null is a path the server cleared (a pilot gone off-line). */
+export type SkScalar = number | boolean | string | null;
 
 /** Called by the renderer when a widget wants to write a value. */
 export type PutHandler = (path: string, value: unknown) => void;
@@ -31,6 +32,7 @@ interface JlpModule {
   _jlp_set_value_bool(path: number, v: number): void;
   // String subjects (the autopilot's state and mode); newer bundles only.
   _jlp_set_value_string?(path: number, text: number): void;
+  _jlp_set_value_null?(path: number): void;
   _jlp_set_path_meta(path: number, meta: number): void;
   _jlp_set_notifications(json: number): void;
   _jlp_set_theme?(mode: number): number;
@@ -174,6 +176,10 @@ export class Renderer {
 
   setValue(path: string, v: SkScalar): void {
     this.withString(path, (p) => {
+      if (v === null) {
+        this.mod._jlp_set_value_null?.(p);
+        return;
+      }
       if (typeof v === "boolean") {
         this.mod._jlp_set_value_bool(p, v ? 1 : 0);
         return;
