@@ -40,6 +40,7 @@ export async function skApi(
   method: string,
   path: string,
   json: string,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   const url = new URL(path, location.origin);
   if (
@@ -55,7 +56,9 @@ export async function skApi(
       method,
       credentials: "same-origin",
       headers: json ? { "Content-Type": "application/json" } : {},
-      signal: AbortSignal.timeout(API_TIMEOUT_MS),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(API_TIMEOUT_MS)])
+        : AbortSignal.timeout(API_TIMEOUT_MS),
       ...(json ? { body: json } : {}),
     });
     if (!r.ok) console.warn(`${method} ${url.pathname}: HTTP ${r.status}`);
@@ -213,8 +216,13 @@ export class SkClient {
   }
 
   /** A call to a Signal K v2 REST API; see skApi. */
-  api(method: string, path: string, json: string): Promise<boolean> {
-    return skApi(method, path, json);
+  api(
+    method: string,
+    path: string,
+    json: string,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    return skApi(method, path, json, signal);
   }
 
   /**

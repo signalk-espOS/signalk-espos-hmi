@@ -286,9 +286,9 @@ async function main(): Promise<void> {
         () => undefined,
         // The chart shows through around and behind the widgets.
         true,
-        (method, path, json) =>
+        (method, path, json, signal) =>
           config.interactive && canPut
-            ? skApi(method, path, json)
+            ? skApi(method, path, json, signal)
             : Promise.resolve(false),
       );
       try {

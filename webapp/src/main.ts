@@ -104,8 +104,10 @@ async function run(): Promise<void> {
       if (!sk.ack(path)) say("Not connected: the alarm was not acknowledged");
     },
     false,
-    (method, path, json) =>
-      display.readOnly ? Promise.resolve(false) : sk.api(method, path, json),
+    (method, path, json, signal) =>
+      display.readOnly
+        ? Promise.resolve(false)
+        : sk.api(method, path, json, signal),
   );
 
   // A second screen at the helm can open on its own page: ?screen=<id>.

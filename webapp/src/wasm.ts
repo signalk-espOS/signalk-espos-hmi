@@ -11,12 +11,14 @@ export type AckHandler = (pathAfterPrefix: string) => void;
 /**
  * Called by the renderer for a REST call of a Signal K v2 API (the
  * autopilot). Resolves whether the server answered 2xx; the renderer
- * sends the next call only after that.
+ * sends the next call only after that. `signal` aborts when the renderer
+ * gives up on the call, so it is not sent after the next one.
  */
 export type ApiHandler = (
   method: string,
   path: string,
   json: string,
+  signal?: AbortSignal,
 ) => Promise<boolean>;
 
 interface JlpModule {
