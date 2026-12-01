@@ -21,6 +21,7 @@ import {
   type TileFit,
   type TileView,
 } from "./tile-model.js";
+import { skApi } from "./signalk.js";
 import { Renderer } from "./wasm.js";
 
 const PLUGIN = "/plugins/signalk-espos-hmi";
@@ -197,7 +198,12 @@ async function main(): Promise<void> {
         theme();
         return;
       }
-      if (typeof ev.value === "number" || typeof ev.value === "boolean") {
+      if (
+        typeof ev.value === "number" ||
+        typeof ev.value === "boolean" ||
+        typeof ev.value === "string" ||
+        ev.value === null
+      ) {
         renderer?.setValue(ev.path, ev.value);
       } else {
         for (const [key, n] of fieldValues(ev.path, ev.value)) {
@@ -280,6 +286,10 @@ async function main(): Promise<void> {
         () => undefined,
         // The chart shows through around and behind the widgets.
         true,
+        (method, path, json, signal) =>
+          config.interactive && canPut
+            ? skApi(method, path, json, signal)
+            : Promise.resolve(false),
       );
       try {
         renderer = await loadingRenderer;

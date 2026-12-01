@@ -1,12 +1,25 @@
 // The LVGL renderer: the espOS panel firmware's widget code compiled to
 // WebAssembly (espos-p4-cockpit-wasm). Only what this page calls is typed.
 
-export type SkScalar = number | boolean;
+/** null is a path the server cleared (a pilot gone off-line). */
+export type SkScalar = number | boolean | string | null;
 
 /** Called by the renderer when a widget wants to write a value. */
 export type PutHandler = (path: string, value: unknown) => void;
 /** Called by the renderer when the alert overlay's ACK is tapped. */
 export type AckHandler = (pathAfterPrefix: string) => void;
+/**
+ * Called by the renderer for a REST call of a Signal K v2 API (the
+ * autopilot). Resolves whether the server answered 2xx; the renderer
+ * sends the next call only after that. `signal` aborts when the renderer
+ * gives up on the call, so it is not sent after the next one.
+ */
+export type ApiHandler = (
+  method: string,
+  path: string,
+  json: string,
+  signal?: AbortSignal,
+) => Promise<boolean>;
 
 interface JlpModule {
   _jlp_init(w: number, h: number): number;
@@ -19,6 +32,9 @@ interface JlpModule {
   _jlp_set_value_float(path: number, v: number): void;
   _jlp_set_value_int(path: number, v: number): void;
   _jlp_set_value_bool(path: number, v: number): void;
+  // String subjects (the autopilot's state and mode); newer bundles only.
+  _jlp_set_value_string?(path: number, text: number): void;
+  _jlp_set_value_null?(path: number): void;
   _jlp_set_path_meta(path: number, meta: number): void;
   _jlp_set_notifications(json: number): void;
   _jlp_set_theme?(mode: number): number;
@@ -45,6 +61,7 @@ interface ModuleOptions {
   printErr: (s: string) => void;
   jlpPut: (path: string, json: string) => void;
   jlpAck: (pathAfterPrefix: string) => void;
+  jlpApi?: ApiHandler;
 }
 
 type ModuleFactory = (opts: ModuleOptions) => Promise<JlpModule>;
@@ -64,6 +81,7 @@ export class Renderer {
     onPut: PutHandler,
     onAck: AckHandler,
     seeThrough = false,
+    onApi?: ApiHandler,
   ): Promise<Renderer> {
     const url = new URL("./wasm/jlp_wasm.js", document.baseURI).href;
     const imported = (await import(/* @vite-ignore */ url)) as {
@@ -84,6 +102,7 @@ export class Renderer {
         }
       },
       jlpAck: (p) => onAck(p),
+      ...(onApi ? { jlpApi: onApi } : {}),
     });
     if (seeThrough) mod._jlp_set_see_through?.(1);
     if (mod._jlp_init(w, h) !== 0) throw new Error("renderer did not start");
@@ -159,8 +178,17 @@ export class Renderer {
 
   setValue(path: string, v: SkScalar): void {
     this.withString(path, (p) => {
+      if (v === null) {
+        this.mod._jlp_set_value_null?.(p);
+        return;
+      }
       if (typeof v === "boolean") {
         this.mod._jlp_set_value_bool(p, v ? 1 : 0);
+        return;
+      }
+      if (typeof v === "string") {
+        const fn = this.mod._jlp_set_value_string?.bind(this.mod);
+        if (fn) this.withString(v, (t) => fn(p, t));
         return;
       }
       // The setters ignore a subject of the other kind: toggles hold

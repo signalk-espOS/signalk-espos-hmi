@@ -25,6 +25,50 @@ interface Delta {
 
 const NOTIFICATIONS = "notifications.";
 
+// A renderer call that outlasts this is reported failed: the panel gives
+// up after the same time, and a hung call must not hold back the next one
+// (standby among them).
+const API_TIMEOUT_MS = 3000;
+const API_PREFIX = "/signalk/v2/api/";
+
+/**
+ * A call to a Signal K v2 REST API, such as the autopilot's, as the
+ * signed-in user. Only PUT and POST, only below /signalk/v2/api/ on this
+ * server. True when the server answered 2xx in time.
+ */
+export async function skApi(
+  method: string,
+  path: string,
+  json: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const url = new URL(path, location.origin);
+  if (
+    (method !== "PUT" && method !== "POST") ||
+    url.origin !== location.origin ||
+    !url.pathname.startsWith(API_PREFIX)
+  ) {
+    console.warn(`[jlp] refused ${method} ${path}`);
+    return false;
+  }
+  try {
+    const r = await fetch(url, {
+      method,
+      credentials: "same-origin",
+      headers: json ? { "Content-Type": "application/json" } : {},
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(API_TIMEOUT_MS)])
+        : AbortSignal.timeout(API_TIMEOUT_MS),
+      ...(json ? { body: json } : {}),
+    });
+    if (!r.ok) console.warn(`${method} ${url.pathname}: HTTP ${r.status}`);
+    return r.ok;
+  } catch (err) {
+    console.warn(`${method} ${url.pathname}: ${(err as Error).message}`);
+    return false;
+  }
+}
+
 export class SkClient {
   private ws: WebSocket | null = null;
   private paths: string[] = [];
@@ -123,9 +167,12 @@ export class SkClient {
           this.h.onMode(typeof v.value === "string" ? v.value : null);
         } else if (
           typeof v.value === "number" ||
-          typeof v.value === "boolean"
+          typeof v.value === "boolean" ||
+          typeof v.value === "string"
         ) {
           this.h.onValue(v.path, v.value);
+        } else if (v.value === null) {
+          this.h.onValue(v.path, null);
         } else {
           for (const [key, n] of fieldValues(v.path, v.value)) {
             this.h.onValue(key, n);
@@ -166,6 +213,16 @@ export class SkClient {
     if (!r.ok && r.status !== 202) {
       throw new Error(`PUT ${path}: HTTP ${r.status}`);
     }
+  }
+
+  /** A call to a Signal K v2 REST API; see skApi. */
+  api(
+    method: string,
+    path: string,
+    json: string,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    return skApi(method, path, json, signal);
   }
 
   /**
