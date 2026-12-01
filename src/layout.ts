@@ -172,6 +172,15 @@ export function fixedPaths(w: LayoutWidget): string[] {
       ];
     case "rudder":
       return ["steering.rudderAngle"];
+    // Tiles and AIS targets come from signalk-espos-charts (chart-feed.ts);
+    // the own vessel from these.
+    case "chart":
+      return [
+        "navigation.position",
+        "navigation.courseOverGroundTrue",
+        "navigation.speedOverGround",
+        "navigation.headingTrue",
+      ];
     default:
       return [];
   }

@@ -1,6 +1,8 @@
 // The LVGL renderer: the espOS panel firmware's widget code compiled to
 // WebAssembly (espos-p4-cockpit-wasm). Only what this page calls is typed.
 
+import { type ChartModule, createChartFeed } from "./chart-feed.js";
+
 /** null is a path the server cleared (a pilot gone off-line). */
 export type SkScalar = number | boolean | string | null;
 
@@ -21,7 +23,7 @@ export type ApiHandler = (
   signal?: AbortSignal,
 ) => Promise<boolean>;
 
-interface JlpModule {
+interface JlpModule extends ChartModule {
   _jlp_init(w: number, h: number): number;
   _jlp_resize?(w: number, h: number): number;
   _jlp_apply_layout(json: number): number;
@@ -62,6 +64,14 @@ interface ModuleOptions {
   jlpPut: (path: string, json: string) => void;
   jlpAck: (pathAfterPrefix: string) => void;
   jlpApi?: ApiHandler;
+  jlpTile: (
+    chart: string,
+    theme: string,
+    z: number,
+    x: number,
+    y: number,
+  ) => Promise<void>;
+  jlpTargets: (rangeM: number) => void;
 }
 
 type ModuleFactory = (opts: ModuleOptions) => Promise<JlpModule>;
@@ -87,6 +97,10 @@ export class Renderer {
     const imported = (await import(/* @vite-ignore */ url)) as {
       default: ModuleFactory;
     };
+    // The chart widget asks for tiles only after _jlp_init, by when the
+    // module is set.
+    let loaded: JlpModule | null = null;
+    const chart = createChartFeed(() => loaded);
     const mod = await imported.default({
       canvas,
       // Keeps SDL's listeners on the canvas instead of the whole page.
@@ -103,7 +117,10 @@ export class Renderer {
       },
       jlpAck: (p) => onAck(p),
       ...(onApi ? { jlpApi: onApi } : {}),
+      jlpTile: (c, t, z, x, y) => chart.jlpTile(c, t, z, x, y),
+      jlpTargets: (rangeM) => chart.jlpTargets(rangeM),
     });
+    loaded = mod;
     if (seeThrough) mod._jlp_set_see_through?.(1);
     if (mod._jlp_init(w, h) !== 0) throw new Error("renderer did not start");
     return new Renderer(mod);

@@ -207,6 +207,15 @@ describe("boundPaths of the sailing instruments", () => {
       }),
     ).toEqual(["navigation.headingTrue", "environment.wind.directionTrue"]);
   });
+
+  it("reads the own vessel for the chart", () => {
+    expect(fixedPaths({ type: "chart", id: "c" })).toEqual([
+      "navigation.position",
+      "navigation.courseOverGroundTrue",
+      "navigation.speedOverGround",
+      "navigation.headingTrue",
+    ]);
+  });
 });
 
 describe("fieldValues", () => {
