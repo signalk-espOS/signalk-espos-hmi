@@ -177,6 +177,36 @@ describe("boundPaths of the sailing instruments", () => {
       "environment.wind.speedTrue",
     ]);
   });
+
+  it("reads the autopilot and the heading tape's markers", () => {
+    const ap = [
+      "steering.autopilot.target",
+      "steering.autopilot.mode",
+      "steering.autopilot.engaged",
+      "steering.autopilot.state",
+    ];
+    expect(fixedPaths({ type: "autopilot", id: "a" })).toEqual([
+      "steering.autopilot.state",
+      "steering.autopilot.mode",
+      "steering.autopilot.target",
+      "steering.autopilot.engaged",
+      "navigation.headingMagnetic",
+    ]);
+    expect(fixedPaths({ type: "heading_tape", id: "t" })).toEqual([
+      "navigation.headingMagnetic",
+      "navigation.courseOverGroundMagnetic",
+      "navigation.course.calcValues.bearingMagnetic",
+      ...ap,
+    ]);
+    expect(
+      fixedPaths({
+        type: "heading_tape",
+        id: "t",
+        heading_ref: "true",
+        markers: ["wind"],
+      }),
+    ).toEqual(["navigation.headingTrue", "environment.wind.directionTrue"]);
+  });
 });
 
 describe("fieldValues", () => {

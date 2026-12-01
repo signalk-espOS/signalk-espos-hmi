@@ -92,9 +92,19 @@ const SIDE_BINDS = [
   "bind2",
 ] as const;
 
-/** The paths a sailing instrument reads, as the firmware's
- *  sail_widgets.cpp picks them from the widget's options. These kinds take
- *  no bind. The heel reads fields of navigation.attitude, which the page
+const AUTOPILOT_PATHS = [
+  "steering.autopilot.target",
+  "steering.autopilot.mode",
+  "steering.autopilot.engaged",
+  "steering.autopilot.state",
+];
+
+const headingPath = (mag: boolean): string =>
+  mag ? "navigation.headingMagnetic" : "navigation.headingTrue";
+
+/** The paths a sailing or helm instrument reads, as the firmware's
+ *  sail_widgets.cpp and helm_widgets.cpp pick them from the widget's
+ *  options. These kinds take no bind. The heel reads fields of navigation.attitude, which the page
  *  feeds as "navigation.attitude#roll" (see fieldValues). */
 export function fixedPaths(w: LayoutWidget): string[] {
   switch (w.type) {
@@ -110,14 +120,24 @@ export function fixedPaths(w: LayoutWidget): string[] {
       if (target) out.push("performance.targetAngle");
       return out;
     }
+    case "autopilot":
+      return [
+        "steering.autopilot.state",
+        "steering.autopilot.mode",
+        "steering.autopilot.target",
+        "steering.autopilot.engaged",
+        headingPath(w.heading_ref !== "true"),
+      ];
+    case "heading_tape":
     case "compass": {
+      const tape = w.type === "heading_tape";
       const mag = w.heading_ref !== "true";
       const markers = Array.isArray(w.markers)
         ? (w.markers as unknown[])
-        : ["cog", "waypoint"];
-      const out = [
-        mag ? "navigation.headingMagnetic" : "navigation.headingTrue",
-      ];
+        : tape
+          ? ["cog", "waypoint", "autopilot"]
+          : ["cog", "waypoint"];
+      const out = [headingPath(mag)];
       if (markers.includes("cog")) {
         out.push(
           mag
@@ -139,6 +159,7 @@ export function fixedPaths(w: LayoutWidget): string[] {
             : "environment.wind.directionTrue",
         );
       }
+      if (tape && markers.includes("autopilot")) out.push(...AUTOPILOT_PATHS);
       return out;
     }
     case "heel":

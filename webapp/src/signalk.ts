@@ -123,7 +123,8 @@ export class SkClient {
           this.h.onMode(typeof v.value === "string" ? v.value : null);
         } else if (
           typeof v.value === "number" ||
-          typeof v.value === "boolean"
+          typeof v.value === "boolean" ||
+          typeof v.value === "string"
         ) {
           this.h.onValue(v.path, v.value);
         } else {
@@ -165,6 +166,35 @@ export class SkClient {
     );
     if (!r.ok && r.status !== 202) {
       throw new Error(`PUT ${path}: HTTP ${r.status}`);
+    }
+  }
+
+  /**
+   * A call to a Signal K v2 REST API, such as the autopilot's, as the
+   * signed-in user. Only the server's own /signalk/v2/api/ paths, only
+   * PUT and POST. True when the server answered 2xx.
+   */
+  async api(method: string, path: string, json: string): Promise<boolean> {
+    if (
+      (method !== "PUT" && method !== "POST") ||
+      !path.startsWith("/signalk/v2/api/") ||
+      path.includes("..")
+    ) {
+      console.warn(`[jlp] refused ${method} ${path}`);
+      return false;
+    }
+    try {
+      const r = await fetch(path, {
+        method,
+        credentials: "same-origin",
+        headers: json ? { "Content-Type": "application/json" } : {},
+        ...(json ? { body: json } : {}),
+      });
+      if (!r.ok) console.warn(`${method} ${path}: HTTP ${r.status}`);
+      return r.ok;
+    } catch (err) {
+      console.warn(`${method} ${path}: ${(err as Error).message}`);
+      return false;
     }
   }
 

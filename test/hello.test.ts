@@ -21,6 +21,14 @@ describe("buildHello", () => {
     expect(hello.firmware).toMatch(/0\.1\.0$/);
   });
 
+  it("offers the helm widgets and history on tap", () => {
+    expect(WIDGET_CATALOG).toHaveProperty("autopilot");
+    expect(WIDGET_CATALOG).toHaveProperty("heading_tape");
+    for (const kind of ["value", "arc", "bar"]) {
+      expect(WIDGET_CATALOG[kind]?.fields).toContain("history_s");
+    }
+  });
+
   it("offers no kind that needs a panel's hardware", () => {
     for (const kind of ["voice", "speaker", "mic", "volume", "stream"]) {
       expect(WIDGET_CATALOG).not.toHaveProperty(kind);

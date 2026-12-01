@@ -18,7 +18,7 @@ export const WIDGET_CATALOG: Record<string, { fields: string[] }> = {
   label: {
     fields: [...COMMON, "label", "bind", "display", "show_description"],
   },
-  value: { fields: [...COMMON, "label", "bind", "display"] },
+  value: { fields: [...COMMON, "label", "bind", "display", "history_s"] },
   toggle: { fields: [...COMMON, "label", "bind"] },
   arc: {
     fields: [
@@ -33,10 +33,20 @@ export const WIDGET_CATALOG: Record<string, { fields: string[] }> = {
       "ticks",
       "tick_labels",
       "bands",
+      "history_s",
     ],
   },
   bar: {
-    fields: [...COMMON, "label", "bind", "display", "min", "max", "vertical"],
+    fields: [
+      ...COMMON,
+      "label",
+      "bind",
+      "display",
+      "min",
+      "max",
+      "vertical",
+      "history_s",
+    ],
   },
   bargroup: { fields: [...COMMON, "label", "bars"] },
   button: {
@@ -114,6 +124,10 @@ export const WIDGET_CATALOG: Record<string, { fields: string[] }> = {
   heel: { fields: [...COMMON, "label", "warn_heel"] },
   performance: { fields: [...COMMON, "label", "display"] },
   rudder: { fields: [...COMMON, "label", "max"] },
+  autopilot: { fields: [...COMMON, "label", "modes", "heading_ref"] },
+  heading_tape: {
+    fields: [...COMMON, "label", "heading_ref", "markers", "span"],
+  },
 };
 
 export type LayoutSource = "stored" | "starter";
