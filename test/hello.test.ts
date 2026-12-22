@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildHello, WIDGET_CATALOG } from "../src/hello.js";
+import { buildHello, TAB_ICONS, WIDGET_CATALOG } from "../src/hello.js";
 
 describe("buildHello", () => {
   const hello = buildHello(
@@ -36,5 +36,14 @@ describe("buildHello", () => {
     for (const kind of ["voice", "speaker", "mic", "volume", "stream"]) {
       expect(WIDGET_CATALOG).not.toHaveProperty(kind);
     }
+  });
+
+  it("lists the tab icons and label modes the renderer draws", () => {
+    expect(hello.display.tab_icons).toEqual([...TAB_ICONS]);
+    expect(hello.display.tab_icons).toEqual(
+      expect.arrayContaining(["engine", "tank", "anchor"]),
+    );
+    expect(new Set(TAB_ICONS).size).toBe(TAB_ICONS.length);
+    expect(hello.display.tab_strip_labels).toEqual(["below", "none"]);
   });
 });
