@@ -133,6 +133,41 @@ export const WIDGET_CATALOG: Record<string, { fields: string[] }> = {
   },
 };
 
+/**
+ * The names a screen's tab `icon` may take, from the cockpit firmware's
+ * icon list (main/jlp/icons/icons.json), in its order. The renderer draws
+ * them with the firmware's own tab strip code.
+ */
+export const TAB_ICONS: readonly string[] = [
+  "engine",
+  "generator",
+  "navigation",
+  "weather",
+  "tank",
+  "alarm",
+  "bilge",
+  "switch",
+  "climate",
+  "anchor",
+  "sail",
+  "propulsion",
+  "thruster",
+  "windlass",
+  "fuel",
+  "battery",
+  "solar",
+  "wind-turbine",
+  "shore-power",
+  "fridge",
+  "radar",
+  "lifebuoy",
+  "light",
+  "wind",
+  "temperature",
+  "water",
+  "settings",
+];
+
 export type LayoutSource = "stored" | "starter";
 
 export interface Hello {
@@ -145,6 +180,8 @@ export interface Hello {
     h: number;
     idle_timeout: false;
     tab_strip: string[];
+    tab_icons: string[];
+    tab_strip_labels: string[];
     themes: string[];
   };
   widgets: typeof WIDGET_CATALOG;
@@ -173,6 +210,8 @@ export function buildHello(
       // A browser cannot dim the screen it runs on.
       idle_timeout: false,
       tab_strip: ["fixed", "overlay-bottom"],
+      tab_icons: [...TAB_ICONS],
+      tab_strip_labels: ["below", "none"],
       themes: ["auto", "day", "dark", "night"],
     },
     widgets: WIDGET_CATALOG,
