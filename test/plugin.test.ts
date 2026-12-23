@@ -90,6 +90,9 @@ describe("plugin", () => {
   let published: unknown[] = [];
   let panelPuts: Array<[string, unknown]> = [];
   let panels: unknown = undefined;
+  // What a panel answers a PUT with: at once, or PENDING and this later.
+  let panelAnswer: ActionResult = { state: "COMPLETED", statusCode: 200 };
+  let panelLater = false;
 
   /** A PUT as the server makes it, answered at once or later. */
   const put = (path: string, value: unknown): Promise<ActionResult> =>
@@ -115,6 +118,8 @@ describe("plugin", () => {
     published = [];
     panelPuts = [];
     panels = undefined;
+    panelAnswer = { state: "COMPLETED", statusCode: 200 };
+    panelLater = false;
     saved = undefined;
     providers = [];
     const app = {
@@ -133,9 +138,15 @@ describe("plugin", () => {
       handleMessage: (_id: string, delta: { updates: unknown[] }) => {
         published.push(...delta.updates);
       },
-      putSelfPath: (path: string, value: unknown) => {
+      putSelfPath: (
+        path: string,
+        value: unknown,
+        update: (r: ActionResult) => void,
+      ) => {
         panelPuts.push([path, value]);
-        return Promise.resolve({ state: "COMPLETED", statusCode: 200 });
+        if (!panelLater) return Promise.resolve(panelAnswer);
+        setTimeout(() => update(panelAnswer), 5);
+        return Promise.resolve({ state: "PENDING" });
       },
       setPluginStatus: (s: string) => {
         status = s;
@@ -523,5 +534,79 @@ describe("plugin", () => {
     expect(await put("displays.scene", "nowhere")).toMatchObject({
       statusCode: 400,
     });
+  });
+
+  it("goes on from the first screen before any choice", async () => {
+    await call(
+      "admin POST /displays/:id/layout",
+      req(
+        { id: "helm" },
+        {
+          schema: 1,
+          name: "Three",
+          screens: ["nav", "engine", "anchor"].map((id) => ({
+            id,
+            widgets: [],
+          })),
+        },
+      ),
+    );
+    await put("displays.helm.screen", "next");
+    expect(JSON.stringify(published.at(-1))).toContain('"engine"');
+    await call(
+      "admin POST /displays/:id/layout",
+      req(
+        { id: "helm" },
+        {
+          schema: 1,
+          name: "Three again",
+          screens: ["nav", "engine", "anchor"].map((id) => ({
+            id,
+            widgets: [],
+          })),
+        },
+      ),
+    );
+    await put("displays.helm.screen", "prev");
+    expect(JSON.stringify(published.at(-1))).toContain('"anchor"');
+  });
+
+  it("waits for a panel's answer and reports one that refuses", async () => {
+    panels = { "espos-cockpit-1a2b": { screens: { value: ["anchor"] } } };
+    panelLater = true;
+    expect(await put("displays.scene", "anchor")).toMatchObject({
+      statusCode: 200,
+    });
+    panelAnswer = { state: "COMPLETED", statusCode: 405 };
+    expect(await put("displays.scene", "anchor")).toMatchObject({
+      statusCode: 502,
+    });
+    panelLater = false;
+    expect(await put("displays.scene", "anchor")).toMatchObject({
+      statusCode: 502,
+    });
+  });
+
+  it("registers its PUT handlers again after a restart", async () => {
+    await plugin.stop();
+    puts.clear();
+    await plugin.start({}, () => undefined);
+    expect([...puts.keys()].sort()).toEqual([
+      "displays.helm.screen",
+      "displays.scene",
+    ]);
+  });
+
+  it("drops a choice that a restart overtook", async () => {
+    const h = puts.get("displays.helm.screen");
+    if (!h) throw new Error("no handler");
+    let answer: ActionResult | undefined;
+    h("vessels.self", "displays.helm.screen", "next", (r) => {
+      answer = r;
+    });
+    await plugin.stop();
+    await plugin.start({}, () => undefined);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(answer).toMatchObject({ statusCode: 503 });
   });
 });

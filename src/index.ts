@@ -32,6 +32,8 @@ import { findSwitches, findTanks, starterLayout } from "./starter.js";
 import { LayoutStore } from "./store.js";
 
 const PLUGIN_ID = "signalk-espos-hmi";
+// How long a scene waits for a panel to answer its PUT.
+const PANEL_PUT_MS = 10_000;
 
 function packageVersion(): string {
   try {
@@ -91,6 +93,9 @@ export default function (app: ServerAPI): Plugin {
   // The server drops a plugin's providers when it stops it, so each start
   // registers again; a provider still asked while stopped answers nothing.
   let running = false;
+  // Counts starts and stops, so work begun in one run cannot change the
+  // state of a later one.
+  let run = 0;
   const plotterManifest = buildPlotterManifest(version);
   const registerPlotterTiles = (): void => {
     const refuse = (): Promise<never> =>
@@ -141,8 +146,8 @@ export default function (app: ServerAPI): Plugin {
   // The screen last chosen over Signal K for each display; a new layout
   // starts on its first screen again.
   const chosen = new Map<string, string>();
-  // PUT handlers cannot be taken back, so each display gets one once and
-  // it looks the display up on every call.
+  // A plugin cannot take a PUT handler back, so each display gets one per
+  // run and it looks the display up on every call.
   const handled = new Set<string>();
 
   const screenIds = async (d: DisplayProfile): Promise<string[]> =>
@@ -156,8 +161,9 @@ export default function (app: ServerAPI): Plugin {
 
   /** Publishes the screens of `d` and the one it shows. */
   const publishScreens = async (d: DisplayProfile): Promise<void> => {
+    const began = run;
     const ids = await screenIds(d);
-    if (!running) return;
+    if (!running || began !== run) return;
     app.handleMessage(PLUGIN_ID, {
       updates: [
         {
@@ -223,9 +229,16 @@ export default function (app: ServerAPI): Plugin {
         (_context, _path, value, cb) => {
           const now = display(id);
           if (!running || !now) return done(404, "no such display");
+          const began = run;
           screenIds(now)
             .then((ids) => {
-              const pick = pickScreen(ids, chosen.get(id), value);
+              if (began !== run) {
+                cb(done(503, "the plugin restarted"));
+                return;
+              }
+              // Before any choice the page shows the first screen, so
+              // "next" goes on from there.
+              const pick = pickScreen(ids, chosen.get(id) ?? ids[0], value);
               if (pick === null) {
                 cb(done(400, `no screen ${JSON.stringify(value)}`));
                 return;
@@ -244,26 +257,69 @@ export default function (app: ServerAPI): Plugin {
     }
   };
 
-  /** Shows screen `id` on every display that has it; how many took it. */
-  const showScene = async (id: string): Promise<number> => {
-    let shown = 0;
-    for (const d of settings.displays) {
-      if ((await screenIds(d)).includes(id)) {
-        showScreen(d, id);
-        shown++;
-      }
-    }
-    const own = new Set(settings.displays.map((d) => d.id));
-    for (const panel of panelScreens(app.getSelfPath("displays"), own)) {
-      if (!panel.screens.includes(id)) continue;
-      shown++;
+  /**
+   * PUTs `value` to a panel's `path` and tells whether the panel took it.
+   * The server may answer PENDING first and the result later, or answer
+   * with an error status instead of failing.
+   */
+  const putPanel = (path: string, value: string): Promise<boolean> =>
+    new Promise((resolveTook) => {
+      let settled = false;
+      const settle = (took: boolean): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolveTook(took);
+      };
+      const timer = setTimeout(() => settle(false), PANEL_PUT_MS);
+      // The server's replies carry state and statusCode; its typings
+      // give the update callback no argument.
+      const final = (r: unknown): void => {
+        const { state, statusCode } = (r ?? {}) as {
+          state?: unknown;
+          statusCode?: unknown;
+        };
+        if (state === "PENDING") return;
+        settle(
+          state === "COMPLETED" &&
+            typeof statusCode === "number" &&
+            statusCode < 300,
+        );
+      };
+      const update = final as () => void;
       app
-        .putSelfPath(screenPath(panel.id), id, () => undefined)
+        .putSelfPath(path, value, update)
+        .then(final)
         .catch((err: unknown) => {
-          app.error(`scene on ${panel.id}: ${(err as Error).message}`);
+          app.error(`${path}: ${(err as Error).message}`);
+          settle(false);
         });
+    });
+
+  /**
+   * Shows screen `id` on every display that has it. Returns the displays
+   * that took it and the panels that did not; null when a restart came
+   * in between.
+   */
+  const showScene = async (
+    id: string,
+    began: number,
+  ): Promise<{ shown: number; failed: string[] } | null> => {
+    const mine: DisplayProfile[] = [];
+    for (const d of settings.displays) {
+      if ((await screenIds(d)).includes(id)) mine.push(d);
     }
-    return shown;
+    if (began !== run) return null;
+    for (const d of mine) showScreen(d, id);
+    const own = new Set(settings.displays.map((d) => d.id));
+    const panels = panelScreens(app.getSelfPath("displays"), own).filter((p) =>
+      p.screens.includes(id),
+    );
+    const took = await Promise.all(
+      panels.map((p) => putPanel(screenPath(p.id), id)),
+    );
+    const failed = panels.filter((_p, i) => !took[i]).map((p) => p.id);
+    return { shown: mine.length + panels.length - failed.length, failed };
   };
 
   const registerSceneHandler = (): void => {
@@ -277,16 +333,32 @@ export default function (app: ServerAPI): Plugin {
         if (typeof value !== "string" || value === "") {
           return done(400, "a screen id");
         }
-        showScene(value)
-          .then((n) => {
-            if (n === 0) {
+        const began = run;
+        showScene(value, began)
+          .then((r) => {
+            if (r === null || began !== run) {
+              cb(done(503, "the plugin restarted"));
+              return;
+            }
+            const { shown, failed } = r;
+            if (shown === 0 && failed.length === 0) {
               cb(done(400, `no display has screen ${JSON.stringify(value)}`));
+              return;
+            }
+            if (shown === 0) {
+              cb(done(502, `no display took it: ${failed.join(", ")}`));
               return;
             }
             app.handleMessage(PLUGIN_ID, {
               updates: [{ values: [{ path: SCENE_PATH as Path, value }] }],
             });
-            cb(done(200));
+            // The displays that took it stay switched; the message names
+            // the ones that did not.
+            cb(
+              failed.length === 0
+                ? done(200)
+                : done(200, `not shown on ${failed.join(", ")}`),
+            );
           })
           .catch((err: unknown) => {
             app.error(`scene: ${(err as Error).message}`);
@@ -350,6 +422,7 @@ export default function (app: ServerAPI): Plugin {
 
     start: (raw: unknown) => {
       running = true;
+      run++;
       registerPlotterTiles();
       const parsed = parseSettings(raw);
       ({ settings, brokenLinks } = parsed);
@@ -371,7 +444,11 @@ export default function (app: ServerAPI): Plugin {
 
     stop: () => {
       running = false;
+      run++;
       chosen.clear();
+      // The server drops a plugin's PUT handlers when it stops it, so the
+      // next start registers them again.
+      handled.clear();
       for (const ping of pings.values()) clearInterval(ping);
       pings.clear();
       for (const set of listeners.values()) {
