@@ -96,6 +96,8 @@ export default function (app: ServerAPI): Plugin {
   // Counts starts and stops, so work begun in one run cannot change the
   // state of a later one.
   let run = 0;
+  // Counts scenes, so a slow one cannot undo a later one.
+  let scenes = 0;
   const plotterManifest = buildPlotterManifest(version);
   const registerPlotterTiles = (): void => {
     const refuse = (): Promise<never> =>
@@ -298,18 +300,20 @@ export default function (app: ServerAPI): Plugin {
 
   /**
    * Shows screen `id` on every display that has it. Returns the displays
-   * that took it and the panels that did not; null when a restart came
-   * in between.
+   * that took it and the panels that did not, or what came in between: a
+   * restart, or a later scene.
    */
   const showScene = async (
     id: string,
     began: number,
-  ): Promise<{ shown: number; failed: string[] } | null> => {
+    seq: number,
+  ): Promise<{ shown: number; failed: string[] } | "restarted" | "later"> => {
     const mine: DisplayProfile[] = [];
     for (const d of settings.displays) {
       if ((await screenIds(d)).includes(id)) mine.push(d);
     }
-    if (began !== run) return null;
+    if (began !== run) return "restarted";
+    if (seq !== scenes) return "later";
     for (const d of mine) showScreen(d, id);
     const own = new Set(settings.displays.map((d) => d.id));
     const panels = panelScreens(app.getSelfPath("displays"), own).filter((p) =>
@@ -334,10 +338,15 @@ export default function (app: ServerAPI): Plugin {
           return done(400, "a screen id");
         }
         const began = run;
-        showScene(value, began)
+        const seq = ++scenes;
+        showScene(value, began, seq)
           .then((r) => {
-            if (r === null || began !== run) {
+            if (r === "restarted" || began !== run) {
               cb(done(503, "the plugin restarted"));
+              return;
+            }
+            if (r === "later") {
+              cb(done(409, "a later scene came first"));
               return;
             }
             const { shown, failed } = r;
@@ -349,9 +358,12 @@ export default function (app: ServerAPI): Plugin {
               cb(done(502, `no display took it: ${failed.join(", ")}`));
               return;
             }
-            app.handleMessage(PLUGIN_ID, {
-              updates: [{ values: [{ path: SCENE_PATH as Path, value }] }],
-            });
+            // A later scene that answered sooner keeps the published name.
+            if (seq === scenes) {
+              app.handleMessage(PLUGIN_ID, {
+                updates: [{ values: [{ path: SCENE_PATH as Path, value }] }],
+              });
+            }
             // The displays that took it stay switched; the message names
             // the ones that did not.
             cb(

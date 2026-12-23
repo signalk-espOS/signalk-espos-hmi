@@ -587,6 +587,29 @@ describe("plugin", () => {
     });
   });
 
+  it("keeps the later scene when an earlier one answers last", async () => {
+    panels = {
+      "espos-cockpit-1a2b": { screens: { value: ["nav", "anchor"] } },
+    };
+    panelLater = true;
+    const first = put("displays.scene", "nav");
+    // the second scene's panel answers at once
+    await new Promise((r) => setTimeout(r, 1));
+    panelLater = false;
+    expect(await put("displays.scene", "anchor")).toMatchObject({
+      statusCode: 200,
+    });
+    expect(await first).toMatchObject({ statusCode: 200 });
+    const scenes = published
+      .flatMap(
+        (u) =>
+          (u as { values?: { path: string; value: unknown }[] }).values ?? [],
+      )
+      .filter((v) => v.path === "displays.scene")
+      .map((v) => v.value);
+    expect(scenes.at(-1)).toBe("anchor");
+  });
+
   it("registers its PUT handlers again after a restart", async () => {
     await plugin.stop();
     puts.clear();
