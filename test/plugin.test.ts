@@ -593,8 +593,11 @@ describe("plugin", () => {
     };
     panelLater = true;
     const first = put("displays.scene", "nav");
-    // the second scene's panel answers at once
-    await new Promise((r) => setTimeout(r, 1));
+    // Only once the first waits on its panel; before that, a later scene
+    // overtakes it (409). The second scene's panel answers at once.
+    while (panelPuts.length === 0) {
+      await new Promise((r) => setTimeout(r, 1));
+    }
     panelLater = false;
     expect(await put("displays.scene", "anchor")).toMatchObject({
       statusCode: 200,
