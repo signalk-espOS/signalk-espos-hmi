@@ -32,6 +32,14 @@ describe("buildHello", () => {
     }
   });
 
+  it("offers the small instruments and controls", () => {
+    for (const kind of ["position", "clock", "horizon", "select", "timer"]) {
+      expect(WIDGET_CATALOG).toHaveProperty(kind);
+    }
+    expect(WIDGET_CATALOG.select?.fields).toContain("options");
+    expect(WIDGET_CATALOG.alert?.fields).toContain("bind");
+  });
+
   it("offers no kind that needs a panel's hardware", () => {
     for (const kind of ["voice", "speaker", "mic", "volume", "stream"]) {
       expect(WIDGET_CATALOG).not.toHaveProperty(kind);

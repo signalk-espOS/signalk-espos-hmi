@@ -208,6 +208,22 @@ describe("boundPaths of the sailing instruments", () => {
     ).toEqual(["navigation.headingTrue", "environment.wind.directionTrue"]);
   });
 
+  it("reads the attitude for the horizon and a position for position", () => {
+    expect(fixedPaths({ type: "horizon", id: "h" })).toEqual([
+      "navigation.attitude",
+    ]);
+    expect(fixedPaths({ type: "position", id: "p" })).toEqual([
+      "navigation.position",
+    ]);
+    expect(
+      fixedPaths({
+        type: "position",
+        id: "p",
+        bind: "navigation.course.nextPoint.position",
+      }),
+    ).toEqual(["navigation.course.nextPoint.position"]);
+  });
+
   it("reads the own vessel for the chart", () => {
     expect(fixedPaths({ type: "chart", id: "c" })).toEqual([
       "navigation.position",

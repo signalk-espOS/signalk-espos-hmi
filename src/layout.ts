@@ -163,7 +163,15 @@ export function fixedPaths(w: LayoutWidget): string[] {
       return out;
     }
     case "heel":
+    case "horizon":
       return ["navigation.attitude"];
+    // A position is an object {latitude, longitude}, fed as field subjects.
+    case "position":
+      return [
+        typeof w.bind === "string" && w.bind !== ""
+          ? w.bind
+          : "navigation.position",
+      ];
     case "performance":
       return [
         "navigation.speedThroughWater",
