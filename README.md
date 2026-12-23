@@ -45,7 +45,11 @@ there, so a rule, a button or a voice command can change the screen.
 A PUT to `displays.scene` with a screen id shows that screen on every
 display that has one of that id: this plugin's displays and the espOS
 panels that list it, so a scene such as `anchor` turns the whole helm at
-once. It answers 400 when no display has the screen. A tap on a tab is
+once. It answers 400 when no display has the screen, 502 when none took
+it, and 409 when a later scene or a new layout came in between; a
+display whose layout cannot be read is named in the answer and the rest
+still turn. "Took it" means the open pages were told and the panels
+answered; a page with an older renderer may stay where it was. A tap on a tab is
 not reported back, so `screen` says what was chosen over Signal K, or the
 layout's first screen after a push.
 

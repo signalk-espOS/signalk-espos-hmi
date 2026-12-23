@@ -487,8 +487,6 @@ describe("plugin", () => {
   });
 
   it("publishes each display's screens and takes a PUT for one", async () => {
-    const values = JSON.stringify(published);
-    expect(values).toContain('"displays.helm.screens"');
     const layout = await call(
       "readonly GET /displays/:id/layout",
       req({ id: "helm" }),
@@ -496,6 +494,17 @@ describe("plugin", () => {
     const ids = (layout.body as { screens: { id: string }[] }).screens.map(
       (s) => s.id,
     );
+    const listed = (): unknown =>
+      published
+        .flatMap(
+          (u) =>
+            (u as { values?: { path: string; value: unknown }[] }).values ?? [],
+        )
+        .find((v) => v.path === "displays.helm.screens")?.value;
+    for (let i = 0; i < 100 && listed() === undefined; i++) {
+      await new Promise((r) => setTimeout(r, 1));
+    }
+    expect(listed()).toEqual(ids);
     const target = ids[ids.length - 1] ?? "";
     expect(await put("displays.helm.screen", target)).toMatchObject({
       statusCode: 200,

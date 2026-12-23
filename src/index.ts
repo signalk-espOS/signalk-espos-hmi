@@ -98,6 +98,15 @@ export default function (app: ServerAPI): Plugin {
   let run = 0;
   // Counts scenes, so a slow one cannot undo a later one.
   let scenes = 0;
+  // Count layout pushes and settings saves: a screen looked up in a layout
+  // that changed meanwhile may not be in the new one. Per display, so a
+  // push to one does not drop the work of another; a scene looks at every
+  // display, so `sceneRev` counts every change.
+  let settingsRev = 0;
+  let sceneRev = 0;
+  const displayRevs = new Map<string, number>();
+  const revOf = (id: string): string =>
+    `${settingsRev}:${displayRevs.get(id) ?? 0}`;
   const plotterManifest = buildPlotterManifest(version);
   const registerPlotterTiles = (): void => {
     const refuse = (): Promise<never> =>
@@ -133,8 +142,10 @@ export default function (app: ServerAPI): Plugin {
 
   /** Tells the pages of `source` and of every display following it. */
   const notify = (source: DisplayProfile, name: string): void => {
+    sceneRev++;
     for (const d of settings.displays) {
       if (owner(d).id !== source.id) continue;
+      displayRevs.set(d.id, (displayRevs.get(d.id) ?? 0) + 1);
       chosen.delete(d.id);
       publishScreens(d).catch((err: unknown) => {
         app.error(`screens ${d.id}: ${(err as Error).message}`);
@@ -164,8 +175,10 @@ export default function (app: ServerAPI): Plugin {
   /** Publishes the screens of `d` and the one it shows. */
   const publishScreens = async (d: DisplayProfile): Promise<void> => {
     const began = run;
+    const rev = revOf(d.id);
     const ids = await screenIds(d);
-    if (!running || began !== run) return;
+    // A layout that changed meanwhile is published by its own change.
+    if (!running || began !== run || rev !== revOf(d.id)) return;
     app.handleMessage(PLUGIN_ID, {
       updates: [
         {
@@ -232,10 +245,15 @@ export default function (app: ServerAPI): Plugin {
           const now = display(id);
           if (!running || !now) return done(404, "no such display");
           const began = run;
+          const rev = revOf(id);
           screenIds(now)
             .then((ids) => {
               if (began !== run) {
                 cb(done(503, "the plugin restarted"));
+                return;
+              }
+              if (rev !== revOf(id)) {
+                cb(done(409, "the layout changed; try again"));
                 return;
               }
               // Before any choice the page shows the first screen, so
@@ -307,13 +325,24 @@ export default function (app: ServerAPI): Plugin {
     id: string,
     began: number,
     seq: number,
-  ): Promise<{ shown: number; failed: string[] } | "restarted" | "later"> => {
+  ): Promise<
+    { shown: number; failed: string[] } | "restarted" | "later" | "changed"
+  > => {
+    const rev = sceneRev;
     const mine: DisplayProfile[] = [];
+    // One layout that cannot be read takes only its own display out.
+    const unread: string[] = [];
     for (const d of settings.displays) {
-      if ((await screenIds(d)).includes(id)) mine.push(d);
+      try {
+        if ((await screenIds(d)).includes(id)) mine.push(d);
+      } catch (err) {
+        app.error(`scene ${d.id}: ${(err as Error).message}`);
+        unread.push(d.id);
+      }
     }
     if (began !== run) return "restarted";
     if (seq !== scenes) return "later";
+    if (rev !== sceneRev) return "changed";
     for (const d of mine) showScreen(d, id);
     const own = new Set(settings.displays.map((d) => d.id));
     const panels = panelScreens(app.getSelfPath("displays"), own).filter((p) =>
@@ -323,7 +352,10 @@ export default function (app: ServerAPI): Plugin {
       panels.map((p) => putPanel(screenPath(p.id), id)),
     );
     const failed = panels.filter((_p, i) => !took[i]).map((p) => p.id);
-    return { shown: mine.length + panels.length - failed.length, failed };
+    return {
+      shown: mine.length + panels.length - failed.length,
+      failed: [...unread, ...failed],
+    };
   };
 
   const registerSceneHandler = (): void => {
@@ -347,6 +379,10 @@ export default function (app: ServerAPI): Plugin {
             }
             if (r === "later") {
               cb(done(409, "a later scene came first"));
+              return;
+            }
+            if (r === "changed") {
+              cb(done(409, "a layout changed; try again"));
               return;
             }
             const { shown, failed } = r;
@@ -549,6 +585,7 @@ export default function (app: ServerAPI): Plugin {
             res.status(400).json({ ok: false, err: check.err });
             return;
           }
+          const began = run;
           try {
             await layoutStore().write(d.id, check.layout);
           } catch (err) {
@@ -558,7 +595,9 @@ export default function (app: ServerAPI): Plugin {
               .json({ ok: false, err: "could not store the layout" });
             return;
           }
-          notify(d, check.layout.name);
+          // Stored either way; a restart meanwhile reads it afresh, and its
+          // choices are not this push's to clear.
+          if (began === run) notify(d, check.layout.name);
           void showStatus();
           res.json({
             ok: true,
@@ -593,6 +632,8 @@ export default function (app: ServerAPI): Plugin {
             return;
           }
           ({ settings, brokenLinks } = parsed);
+          settingsRev++;
+          sceneRev++;
           chosen.clear();
           announceScreens();
           notifyAll();
