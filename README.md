@@ -34,6 +34,21 @@ Add `screen=<id>` to the address to open on one of the layout's screens
 second monitor that starts on the tanks. A new layout opens on that screen
 again.
 
+### Screens and scenes over Signal K
+
+Each display publishes its screen ids at `displays.<id>.screens` and the
+screen it was last told to show at `displays.<id>.screen`, as an espOS
+panel does under its hostname. A PUT to `displays.<id>.screen` with a
+screen id, `"next"` or `"prev"` turns every open page of that display
+there, so a rule, a button or a voice command can change the screen.
+
+A PUT to `displays.scene` with a screen id shows that screen on every
+display that has one of that id: this plugin's displays and the espOS
+panels that list it, so a scene such as `anchor` turns the whole helm at
+once. It answers 400 when no display has the screen. A tap on a tab is
+not reported back, so `screen` says what was chosen over Signal K, or the
+layout's first screen after a push.
+
 A display set to **show values only** never switches anything, whoever
 taps it. Its tabs and swipes still change the screen; lists on it do not
 scroll.

@@ -146,6 +146,15 @@ async function run(): Promise<void> {
     show().catch((err: unknown) => say((err as Error).message));
   };
   events.addEventListener("layout", reload);
+  // A screen chosen over Signal K (displays.<id>.screen or a scene).
+  events.addEventListener("screen", (ev: MessageEvent<string>) => {
+    try {
+      const { id } = JSON.parse(ev.data) as { id?: unknown };
+      if (typeof id === "string") renderer.selectScreen(id);
+    } catch {
+      // A malformed event changes nothing.
+    }
+  });
   // The displays were set up anew: this one may be gone, resized or
   // following another.
   events.addEventListener("settings", () => location.reload());

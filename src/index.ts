@@ -1,4 +1,10 @@
-import type { Plugin, PluginRouter, ServerAPI } from "@signalk/server-api";
+import type {
+  ActionResult,
+  Path,
+  Plugin,
+  PluginRouter,
+  ServerAPI,
+} from "@signalk/server-api";
 import type { Request, Response } from "express";
 import { readFileSync } from "node:fs";
 
@@ -15,6 +21,13 @@ import {
 import { buildHello, type LayoutSource } from "./hello.js";
 import { checkLayout, type Layout } from "./layout.js";
 import { buildPlotterManifest } from "./plotter.js";
+import {
+  panelScreens,
+  pickScreen,
+  SCENE_PATH,
+  screenPath,
+  screensPath,
+} from "./screens.js";
 import { findSwitches, findTanks, starterLayout } from "./starter.js";
 import { LayoutStore } from "./store.js";
 
@@ -115,9 +128,184 @@ export default function (app: ServerAPI): Plugin {
   const notify = (source: DisplayProfile, name: string): void => {
     for (const d of settings.displays) {
       if (owner(d).id !== source.id) continue;
+      chosen.delete(d.id);
+      publishScreens(d).catch((err: unknown) => {
+        app.error(`screens ${d.id}: ${(err as Error).message}`);
+      });
       for (const res of listeners.get(d.id) ?? []) {
         send(res, `event: layout\ndata: ${JSON.stringify({ name })}\n\n`);
       }
+    }
+  };
+
+  // The screen last chosen over Signal K for each display; a new layout
+  // starts on its first screen again.
+  const chosen = new Map<string, string>();
+  // PUT handlers cannot be taken back, so each display gets one once and
+  // it looks the display up on every call.
+  const handled = new Set<string>();
+
+  const screenIds = async (d: DisplayProfile): Promise<string[]> =>
+    (await resolve(d)).layout.screens.map((s) => s.id);
+
+  const done = (statusCode: number, message?: string): ActionResult => ({
+    state: "COMPLETED",
+    statusCode,
+    ...(message === undefined ? {} : { message }),
+  });
+
+  /** Publishes the screens of `d` and the one it shows. */
+  const publishScreens = async (d: DisplayProfile): Promise<void> => {
+    const ids = await screenIds(d);
+    if (!running) return;
+    app.handleMessage(PLUGIN_ID, {
+      updates: [
+        {
+          values: [
+            { path: screensPath(d.id) as Path, value: ids },
+            {
+              path: screenPath(d.id) as Path,
+              value: chosen.get(d.id) ?? ids[0] ?? null,
+            },
+          ],
+        },
+      ],
+    });
+  };
+
+  const describeScreens = (): void => {
+    const meta = settings.displays.flatMap((d) => [
+      {
+        path: screenPath(d.id) as Path,
+        value: {
+          description: `Screen shown on ${d.name}; PUT a screen id, "next" or "prev"`,
+          // It changes only when someone chooses; silence is no failure.
+          updateContract: "event" as const,
+        },
+      },
+      {
+        path: screensPath(d.id) as Path,
+        value: {
+          description: `Screens of ${d.name}'s layout`,
+          updateContract: "event" as const,
+        },
+      },
+    ]);
+    meta.push({
+      path: SCENE_PATH as Path,
+      value: {
+        description: "PUT a screen id to show it on every display that has it",
+        updateContract: "event" as const,
+      },
+    });
+    app.handleMessage(PLUGIN_ID, { updates: [{ meta }] });
+  };
+
+  /** Shows screen `id` on the open pages of `d`. */
+  const showScreen = (d: DisplayProfile, id: string): void => {
+    chosen.set(d.id, id);
+    for (const res of listeners.get(d.id) ?? []) {
+      send(res, `event: screen\ndata: ${JSON.stringify({ id })}\n\n`);
+    }
+    app.handleMessage(PLUGIN_ID, {
+      updates: [{ values: [{ path: screenPath(d.id) as Path, value: id }] }],
+    });
+  };
+
+  const registerScreenHandlers = (): void => {
+    for (const d of settings.displays) {
+      if (handled.has(d.id)) continue;
+      handled.add(d.id);
+      const id = d.id;
+      app.registerPutHandler(
+        "vessels.self",
+        screenPath(id),
+        (_context, _path, value, cb) => {
+          const now = display(id);
+          if (!running || !now) return done(404, "no such display");
+          screenIds(now)
+            .then((ids) => {
+              const pick = pickScreen(ids, chosen.get(id), value);
+              if (pick === null) {
+                cb(done(400, `no screen ${JSON.stringify(value)}`));
+                return;
+              }
+              showScreen(now, pick);
+              cb(done(200));
+            })
+            .catch((err: unknown) => {
+              app.error(`screen ${id}: ${(err as Error).message}`);
+              cb(done(500, "could not read the layout"));
+            });
+          return { state: "PENDING" };
+        },
+        PLUGIN_ID,
+      );
+    }
+  };
+
+  /** Shows screen `id` on every display that has it; how many took it. */
+  const showScene = async (id: string): Promise<number> => {
+    let shown = 0;
+    for (const d of settings.displays) {
+      if ((await screenIds(d)).includes(id)) {
+        showScreen(d, id);
+        shown++;
+      }
+    }
+    const own = new Set(settings.displays.map((d) => d.id));
+    for (const panel of panelScreens(app.getSelfPath("displays"), own)) {
+      if (!panel.screens.includes(id)) continue;
+      shown++;
+      app
+        .putSelfPath(screenPath(panel.id), id, () => undefined)
+        .catch((err: unknown) => {
+          app.error(`scene on ${panel.id}: ${(err as Error).message}`);
+        });
+    }
+    return shown;
+  };
+
+  const registerSceneHandler = (): void => {
+    if (handled.has(SCENE_PATH)) return;
+    handled.add(SCENE_PATH);
+    app.registerPutHandler(
+      "vessels.self",
+      SCENE_PATH,
+      (_context, _path, value, cb) => {
+        if (!running) return done(404, "not running");
+        if (typeof value !== "string" || value === "") {
+          return done(400, "a screen id");
+        }
+        showScene(value)
+          .then((n) => {
+            if (n === 0) {
+              cb(done(400, `no display has screen ${JSON.stringify(value)}`));
+              return;
+            }
+            app.handleMessage(PLUGIN_ID, {
+              updates: [{ values: [{ path: SCENE_PATH as Path, value }] }],
+            });
+            cb(done(200));
+          })
+          .catch((err: unknown) => {
+            app.error(`scene: ${(err as Error).message}`);
+            cb(done(500, "could not read a layout"));
+          });
+        return { state: "PENDING" };
+      },
+      PLUGIN_ID,
+    );
+  };
+
+  const announceScreens = (): void => {
+    registerScreenHandlers();
+    registerSceneHandler();
+    describeScreens();
+    for (const d of settings.displays) {
+      publishScreens(d).catch((err: unknown) => {
+        app.error(`screens ${d.id}: ${(err as Error).message}`);
+      });
     }
   };
 
@@ -178,10 +366,12 @@ export default function (app: ServerAPI): Plugin {
       showStatus().catch((err: unknown) => {
         app.setPluginError(`status: ${(err as Error).message}`);
       });
+      announceScreens();
     },
 
     stop: () => {
       running = false;
+      chosen.clear();
       for (const ping of pings.values()) clearInterval(ping);
       pings.clear();
       for (const set of listeners.values()) {
@@ -314,6 +504,8 @@ export default function (app: ServerAPI): Plugin {
             return;
           }
           ({ settings, brokenLinks } = parsed);
+          chosen.clear();
+          announceScreens();
           notifyAll();
           void showStatus();
           res.json({ ok: true, displays: settings.displays });
@@ -341,6 +533,14 @@ export default function (app: ServerAPI): Plugin {
         const set = listeners.get(d.id) ?? new Set<Response>();
         set.add(res);
         listeners.set(d.id, set);
+        // A page that opens later shows what was chosen before it.
+        const current = chosen.get(d.id);
+        if (current !== undefined) {
+          send(
+            res,
+            `event: screen\ndata: ${JSON.stringify({ id: current })}\n\n`,
+          );
+        }
         res.on("close", () => {
           clearInterval(pings.get(res));
           pings.delete(res);

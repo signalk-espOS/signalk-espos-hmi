@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type {
+  ActionResult,
   Plugin,
   PluginRouter,
   ResourceProvider,
@@ -13,6 +14,12 @@ import createPlugin from "../src/index.js";
 import type { PlotterManifest } from "../src/plotter.js";
 
 type Handler = (req: FakeReq, res: FakeRes) => unknown;
+type PutHandler = (
+  context: string,
+  path: string,
+  value: unknown,
+  cb: (r: ActionResult) => void,
+) => ActionResult;
 
 interface FakeReq {
   params: Record<string, string>;
@@ -79,6 +86,19 @@ describe("plugin", () => {
   let saved: unknown;
   let providers: ResourceProvider[] = [];
   const routes = new Map<string, Handler>();
+  const puts = new Map<string, PutHandler>();
+  let published: unknown[] = [];
+  let panelPuts: Array<[string, unknown]> = [];
+  let panels: unknown = undefined;
+
+  /** A PUT as the server makes it, answered at once or later. */
+  const put = (path: string, value: unknown): Promise<ActionResult> =>
+    new Promise((resolve) => {
+      const h = puts.get(path);
+      if (!h) throw new Error(`no PUT handler on ${path}`);
+      const first = h("vessels.self", path, value, resolve);
+      if (first.state !== "PENDING") resolve(first);
+    });
 
   const call = async (key: string, r: FakeReq): Promise<FakeRes> => {
     const h = routes.get(key);
@@ -91,6 +111,10 @@ describe("plugin", () => {
   beforeEach(async () => {
     dir = await mkdtemp(path.join(tmpdir(), "espos-hmi-"));
     routes.clear();
+    puts.clear();
+    published = [];
+    panelPuts = [];
+    panels = undefined;
     saved = undefined;
     providers = [];
     const app = {
@@ -98,7 +122,21 @@ describe("plugin", () => {
         providers.push(p);
       },
       getDataDirPath: () => dir,
-      getSelfPath: () => undefined,
+      getSelfPath: (p: string) => (p === "displays" ? panels : undefined),
+      registerPutHandler: (
+        _context: string,
+        path: string,
+        handler: PutHandler,
+      ) => {
+        puts.set(path, handler);
+      },
+      handleMessage: (_id: string, delta: { updates: unknown[] }) => {
+        published.push(...delta.updates);
+      },
+      putSelfPath: (path: string, value: unknown) => {
+        panelPuts.push([path, value]);
+        return Promise.resolve({ state: "COMPLETED", statusCode: 200 });
+      },
       setPluginStatus: (s: string) => {
         status = s;
       },
@@ -434,6 +472,56 @@ describe("plugin", () => {
       const res = await call("admin PUT /settings", req({}, { foo: 1 }));
       expect(res.statusCode).toBe(400);
       expect(saved).toBeUndefined();
+    });
+  });
+
+  it("publishes each display's screens and takes a PUT for one", async () => {
+    const values = JSON.stringify(published);
+    expect(values).toContain('"displays.helm.screens"');
+    const layout = await call(
+      "readonly GET /displays/:id/layout",
+      req({ id: "helm" }),
+    );
+    const ids = (layout.body as { screens: { id: string }[] }).screens.map(
+      (s) => s.id,
+    );
+    const target = ids[ids.length - 1] ?? "";
+    expect(await put("displays.helm.screen", target)).toMatchObject({
+      statusCode: 200,
+    });
+    expect(JSON.stringify(published.at(-1))).toContain(JSON.stringify(target));
+    expect(await put("displays.helm.screen", "no-such")).toMatchObject({
+      statusCode: 400,
+    });
+  });
+
+  it("sends a chosen screen to the open pages", async () => {
+    const res = new FakeRes();
+    const h = routes.get("readonly GET /displays/:id/events");
+    if (!h) throw new Error("no events route");
+    await h(req({ id: "helm" }), res);
+    const layout = await call(
+      "readonly GET /displays/:id/layout",
+      req({ id: "helm" }),
+    );
+    const first = (layout.body as { screens: { id: string }[] }).screens[0];
+    await put("displays.helm.screen", first?.id);
+    expect(res.written.join("")).toContain("event: screen");
+  });
+
+  it("shows a scene on its own displays and on panels that have it", async () => {
+    panels = {
+      "espos-cockpit-1a2b": { screens: { value: ["anchor", "nav"] } },
+      other: { screens: { value: ["engine"] } },
+    };
+    expect(await put("displays.scene", "anchor")).toMatchObject({
+      statusCode: 200,
+    });
+    expect(panelPuts).toEqual([
+      ["displays.espos-cockpit-1a2b.screen", "anchor"],
+    ]);
+    expect(await put("displays.scene", "nowhere")).toMatchObject({
+      statusCode: 400,
     });
   });
 });
