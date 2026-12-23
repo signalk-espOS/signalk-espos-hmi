@@ -29,6 +29,9 @@ const NOTIFICATIONS = "notifications.";
 // up after the same time, and a hung call must not hold back the next one
 // (standby among them).
 const API_TIMEOUT_MS = 3000;
+// How long the server may be gone before the readings turn to dashes; the
+// panel waits as long (kStreamLostMs).
+const LOST_MS = 10000;
 const API_PREFIX = "/signalk/v2/api/";
 
 /**
@@ -76,6 +79,9 @@ export class SkClient {
   private closed = false;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly notifications = new Map<string, NotificationRow>();
+  // Keys handed to onValue, so a lost server can take them all back.
+  private readonly delivered = new Set<string>();
+  private lostTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly h: SkHandlers) {}
 
@@ -97,6 +103,8 @@ export class SkClient {
 
   stop(): void {
     this.closed = true;
+    if (this.lostTimer !== null) clearTimeout(this.lostTimer);
+    this.lostTimer = null;
     if (this.retryTimer !== null) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.ws?.close();
@@ -114,6 +122,8 @@ export class SkClient {
     this.ws = ws;
     ws.onopen = () => {
       this.retry = 1000;
+      if (this.lostTimer !== null) clearTimeout(this.lostTimer);
+      this.lostTimer = null;
       // Alarms cleared while the socket was down are never sent again.
       this.resetNotifications();
       this.h.onConnection(true);
@@ -133,9 +143,27 @@ export class SkClient {
       this.ws = null;
       this.h.onConnection(false);
       if (this.closed) return;
+      // A short drop keeps the readings; a server gone for longer leaves
+      // dashes rather than values that look live, as on the panel.
+      this.lostTimer ??= setTimeout(() => {
+        this.lostTimer = null;
+        this.forget();
+      }, LOST_MS);
       this.retryTimer = setTimeout(() => this.open(), this.retry);
       this.retry = Math.min(this.retry * 2, 15000);
     };
+  }
+
+  /** Every value handed out goes back to none. */
+  private forget(): void {
+    for (const key of this.delivered) this.h.onValue(key, null);
+    this.delivered.clear();
+  }
+
+  private value(key: string, v: SkScalar): void {
+    if (v === null) this.delivered.delete(key);
+    else this.delivered.add(key);
+    this.h.onValue(key, v);
   }
 
   private subscribeMessage(): string {
@@ -170,12 +198,17 @@ export class SkClient {
           typeof v.value === "boolean" ||
           typeof v.value === "string"
         ) {
-          this.h.onValue(v.path, v.value);
+          this.value(v.path, v.value);
         } else if (v.value === null) {
-          this.h.onValue(v.path, null);
+          this.value(v.path, null);
+          // An object path set to null clears its fields too.
+          const prefix = `${v.path}#`;
+          for (const key of [...this.delivered]) {
+            if (key.startsWith(prefix)) this.value(key, null);
+          }
         } else {
           for (const [key, n] of fieldValues(v.path, v.value)) {
-            this.h.onValue(key, n);
+            this.value(key, n);
           }
         }
       }

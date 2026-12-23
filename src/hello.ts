@@ -183,6 +183,7 @@ export interface Hello {
     tab_icons: string[];
     tab_strip_labels: string[];
     themes: string[];
+    stale_s: boolean;
   };
   widgets: typeof WIDGET_CATALOG;
   read_only: boolean;
@@ -213,6 +214,8 @@ export function buildHello(
       tab_icons: [...TAB_ICONS],
       tab_strip_labels: ["below", "none"],
       themes: ["auto", "day", "dark", "night"],
+      // The renderer runs the firmware's stale check for a layout's stale_s.
+      stale_s: true,
     },
     widgets: WIDGET_CATALOG,
     read_only: display.readOnly,
