@@ -64,8 +64,30 @@ describe("SkClient", () => {
     FakeSocket.last?.close();
     vi.advanceTimersByTime(5000);
     FakeSocket.last?.open();
+    FakeSocket.last?.deliver([
+      { path: "navigation.speedOverGround", value: 3.2 },
+      { path: "navigation.attitude", value: { roll: 0.1, pitch: 0 } },
+    ]);
     vi.advanceTimersByTime(10000);
-    expect(seen).toEqual([]);
+    expect(seen.every(([, v]) => v !== null)).toBe(true);
+  });
+
+  it("clears what a restarted server no longer sends", () => {
+    FakeSocket.last?.close();
+    vi.advanceTimersByTime(3000);
+    FakeSocket.last?.open();
+    FakeSocket.last?.deliver([
+      { path: "navigation.speedOverGround", value: 3.4 },
+    ]);
+    vi.advanceTimersByTime(4000);
+    expect(seen.filter(([, v]) => v === null)).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    expect(
+      seen
+        .filter(([, v]) => v === null)
+        .map(([k]) => k)
+        .sort(),
+    ).toEqual(["navigation.attitude#pitch", "navigation.attitude#roll"]);
   });
 
   it("clears every reading once the server stays away", () => {

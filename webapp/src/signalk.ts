@@ -32,6 +32,9 @@ const API_TIMEOUT_MS = 3000;
 // How long the server may be gone before the readings turn to dashes; the
 // panel waits as long (kStreamLostMs).
 const LOST_MS = 10000;
+// After a reconnect the server sends the values it holds at once; a reading
+// it has not sent again by then is one it lost in a restart.
+const REPLAY_MS = 5000;
 const API_PREFIX = "/signalk/v2/api/";
 
 /**
@@ -82,6 +85,9 @@ export class SkClient {
   // Keys handed to onValue, so a lost server can take them all back.
   private readonly delivered = new Set<string>();
   private lostTimer: ReturnType<typeof setTimeout> | null = null;
+  // Readings from before a drop that the server has not sent again yet.
+  private unconfirmed: Set<string> | null = null;
+  private replayTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly h: SkHandlers) {}
 
@@ -105,6 +111,7 @@ export class SkClient {
     this.closed = true;
     if (this.lostTimer !== null) clearTimeout(this.lostTimer);
     this.lostTimer = null;
+    this.endReplay();
     if (this.retryTimer !== null) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.ws?.close();
@@ -124,6 +131,14 @@ export class SkClient {
       this.retry = 1000;
       if (this.lostTimer !== null) clearTimeout(this.lostTimer);
       this.lostTimer = null;
+      if (this.delivered.size > 0) {
+        this.unconfirmed = new Set(this.delivered);
+        this.replayTimer = setTimeout(() => {
+          const gone = this.unconfirmed ?? new Set<string>();
+          this.endReplay();
+          for (const key of gone) this.value(key, null);
+        }, REPLAY_MS);
+      }
       // Alarms cleared while the socket was down are never sent again.
       this.resetNotifications();
       this.h.onConnection(true);
@@ -141,6 +156,7 @@ export class SkClient {
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
+      this.endReplay();
       this.h.onConnection(false);
       if (this.closed) return;
       // A short drop keeps the readings; a server gone for longer leaves
@@ -160,7 +176,14 @@ export class SkClient {
     this.delivered.clear();
   }
 
+  private endReplay(): void {
+    if (this.replayTimer !== null) clearTimeout(this.replayTimer);
+    this.replayTimer = null;
+    this.unconfirmed = null;
+  }
+
   private value(key: string, v: SkScalar): void {
+    this.unconfirmed?.delete(key);
     if (v === null) this.delivered.delete(key);
     else this.delivered.add(key);
     this.h.onValue(key, v);

@@ -77,6 +77,8 @@ interface ModuleOptions {
 type ModuleFactory = (opts: ModuleOptions) => Promise<JlpModule>;
 
 export class Renderer {
+  private warnedNull = false;
+
   private constructor(private readonly mod: JlpModule) {}
 
   /** True when the bundle takes touch and sends writes. */
@@ -196,7 +198,12 @@ export class Renderer {
   setValue(path: string, v: SkScalar): void {
     this.withString(path, (p) => {
       if (v === null) {
-        this.mod._jlp_set_value_null?.(p);
+        if (this.mod._jlp_set_value_null) this.mod._jlp_set_value_null(p);
+        else if (!this.warnedNull) {
+          // An older renderer keeps the last reading on screen.
+          this.warnedNull = true;
+          console.warn("[jlp] this renderer cannot clear a reading");
+        }
         return;
       }
       if (typeof v === "boolean") {
