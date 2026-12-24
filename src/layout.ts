@@ -163,7 +163,17 @@ export function fixedPaths(w: LayoutWidget): string[] {
       return out;
     }
     case "heel":
+    case "horizon":
       return ["navigation.attitude"];
+    // A position is an object {latitude, longitude}, fed as field subjects.
+    // An @ bind is the page's own source, not a Signal K path.
+    case "position":
+      if (typeof w.bind === "string" && w.bind.startsWith("@")) return [];
+      return [
+        typeof w.bind === "string" && w.bind !== ""
+          ? w.bind
+          : "navigation.position",
+      ];
     case "performance":
       return [
         "navigation.speedThroughWater",
@@ -208,7 +218,11 @@ export function boundPaths(layout: Layout): string[] {
   const paths = new Set<string>();
   for (const s of layout.screens) {
     for (const w of s.widgets) {
-      if (typeof w.bind === "string" && !w.bind.startsWith("@")) {
+      if (
+        typeof w.bind === "string" &&
+        w.bind !== "" &&
+        !w.bind.startsWith("@")
+      ) {
         paths.add(w.bind);
       }
       for (const key of SIDE_BINDS) {

@@ -131,6 +131,14 @@ export const WIDGET_CATALOG: Record<string, { fields: string[] }> = {
   chart: {
     fields: [...COMMON, "label", "chart", "zoom", "ais", "ais_range"],
   },
+  position: { fields: [...COMMON, "label", "bind", "format"] },
+  clock: { fields: [...COMMON, "label", "format", "utc"] },
+  horizon: { fields: ["x", "y", "w", "h", "label", "pitch_range", "fg_color"] },
+  select: {
+    fields: ["x", "y", "w", "h", "label", "bind", "options", "bg_color"],
+  },
+  timer: { fields: [...COMMON, "label", "minutes"] },
+  alert: { fields: [...COMMON, "label", "bind"] },
 };
 
 /**

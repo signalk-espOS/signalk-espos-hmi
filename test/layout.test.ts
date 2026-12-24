@@ -74,6 +74,21 @@ describe("boundPaths", () => {
       "tanks.fuel.0.currentLevel",
     ]);
   });
+
+  it("subscribes no empty bind", () => {
+    const r = checkLayout({
+      schema: 1,
+      name: "Empty",
+      screens: [
+        {
+          id: "s",
+          widgets: [{ type: "position", id: "p", bind: "" }],
+        },
+      ],
+    });
+    if (!r.ok) throw new Error(r.err);
+    expect(boundPaths(r.layout)).toEqual(["navigation.position"]);
+  });
 });
 
 describe("boundPaths of the level widgets", () => {
@@ -206,6 +221,25 @@ describe("boundPaths of the sailing instruments", () => {
         markers: ["wind"],
       }),
     ).toEqual(["navigation.headingTrue", "environment.wind.directionTrue"]);
+  });
+
+  it("reads the attitude for the horizon and a position for position", () => {
+    expect(fixedPaths({ type: "horizon", id: "h" })).toEqual([
+      "navigation.attitude",
+    ]);
+    expect(fixedPaths({ type: "position", id: "p" })).toEqual([
+      "navigation.position",
+    ]);
+    expect(
+      fixedPaths({
+        type: "position",
+        id: "p",
+        bind: "navigation.course.nextPoint.position",
+      }),
+    ).toEqual(["navigation.course.nextPoint.position"]);
+    expect(fixedPaths({ type: "position", id: "p", bind: "@clock" })).toEqual(
+      [],
+    );
   });
 
   it("reads the own vessel for the chart", () => {
