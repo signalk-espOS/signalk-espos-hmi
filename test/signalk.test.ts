@@ -90,6 +90,24 @@ describe("SkClient", () => {
     ).toEqual(["navigation.attitude#pitch", "navigation.attitude#roll"]);
   });
 
+  it("clears an unsent reading through repeated short connections", () => {
+    for (let i = 0; i < 3; i++) {
+      FakeSocket.last?.close();
+      vi.advanceTimersByTime(1000);
+      FakeSocket.last?.open();
+      FakeSocket.last?.deliver([
+        { path: "navigation.speedOverGround", value: 3.4 },
+      ]);
+      vi.advanceTimersByTime(4000);
+    }
+    expect(
+      seen
+        .filter(([, v]) => v === null)
+        .map(([k]) => k)
+        .sort(),
+    ).toEqual(["navigation.attitude#pitch", "navigation.attitude#roll"]);
+  });
+
   it("clears every reading once the server stays away", () => {
     FakeSocket.last?.close();
     vi.advanceTimersByTime(10000);

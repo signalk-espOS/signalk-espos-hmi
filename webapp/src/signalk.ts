@@ -85,8 +85,10 @@ export class SkClient {
   // Keys handed to onValue, so a lost server can take them all back.
   private readonly delivered = new Set<string>();
   private lostTimer: ReturnType<typeof setTimeout> | null = null;
-  // Readings from before a drop that the server has not sent again yet.
-  private unconfirmed: Set<string> | null = null;
+  // Readings from before a drop that the server has not sent again yet,
+  // each with the time it goes. A deadline outlives the connection it was
+  // set on, so drops that come before it do not keep a lost reading alive.
+  private readonly unconfirmed = new Map<string, number>();
   private replayTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly h: SkHandlers) {}
@@ -131,14 +133,11 @@ export class SkClient {
       this.retry = 1000;
       if (this.lostTimer !== null) clearTimeout(this.lostTimer);
       this.lostTimer = null;
-      if (this.delivered.size > 0) {
-        this.unconfirmed = new Set(this.delivered);
-        this.replayTimer = setTimeout(() => {
-          const gone = this.unconfirmed ?? new Set<string>();
-          this.endReplay();
-          for (const key of gone) this.value(key, null);
-        }, REPLAY_MS);
+      const due = Date.now() + REPLAY_MS;
+      for (const key of this.delivered) {
+        if (!this.unconfirmed.has(key)) this.unconfirmed.set(key, due);
       }
+      this.armReplay();
       // Alarms cleared while the socket was down are never sent again.
       this.resetNotifications();
       this.h.onConnection(true);
@@ -156,7 +155,6 @@ export class SkClient {
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
-      this.endReplay();
       this.h.onConnection(false);
       if (this.closed) return;
       // A short drop keeps the readings; a server gone for longer leaves
@@ -174,16 +172,37 @@ export class SkClient {
   private forget(): void {
     for (const key of this.delivered) this.h.onValue(key, null);
     this.delivered.clear();
+    this.endReplay();
   }
 
   private endReplay(): void {
     if (this.replayTimer !== null) clearTimeout(this.replayTimer);
     this.replayTimer = null;
-    this.unconfirmed = null;
+    this.unconfirmed.clear();
+  }
+
+  /** Runs the timer to the earliest deadline still owed. */
+  private armReplay(): void {
+    if (this.replayTimer !== null) clearTimeout(this.replayTimer);
+    this.replayTimer = null;
+    if (this.unconfirmed.size === 0) return;
+    const next = Math.min(...this.unconfirmed.values());
+    this.replayTimer = setTimeout(
+      () => {
+        this.replayTimer = null;
+        const now = Date.now();
+        const gone = [...this.unconfirmed]
+          .filter(([, due]) => due <= now)
+          .map(([key]) => key);
+        for (const key of gone) this.value(key, null);
+        this.armReplay();
+      },
+      Math.max(0, next - Date.now()),
+    );
   }
 
   private value(key: string, v: SkScalar): void {
-    this.unconfirmed?.delete(key);
+    this.unconfirmed.delete(key);
     if (v === null) this.delivered.delete(key);
     else this.delivered.add(key);
     this.h.onValue(key, v);
