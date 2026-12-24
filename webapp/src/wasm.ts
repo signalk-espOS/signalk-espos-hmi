@@ -189,6 +189,12 @@ export class Renderer {
     return fn(v) === 1;
   }
 
+  /** Whether a reading can go back to a dash; an older renderer keeps
+   *  the last value on screen. */
+  get canClear(): boolean {
+    return typeof this.mod._jlp_set_value_null === "function";
+  }
+
   /** Shows the screen with this id, as a tap on its tab would. */
   selectScreen(id: string): boolean {
     const fn = this.mod._jlp_select_screen?.bind(this.mod);

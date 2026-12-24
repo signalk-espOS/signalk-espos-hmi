@@ -86,7 +86,16 @@ async function run(): Promise<void> {
     onMeta: (p, m) => renderer.setMeta(p, m),
     onNotifications: (rows) => renderer.setNotifications(rows),
     onMode: (mode) => renderer.setTheme(mode === "night" ? "night" : "auto"),
-    onConnection: (up) => say(up ? null : "Connecting to Signal K…"),
+    // The readings on screen are not live while the server is gone; a
+    // renderer that cannot dash them out says so here instead.
+    onConnection: (up) =>
+      say(
+        up
+          ? null
+          : renderer.canClear
+            ? "Connecting to Signal K…"
+            : "Connecting to Signal K… The readings shown are not live: update the renderer",
+      ),
   });
 
   const renderer = await Renderer.load(
