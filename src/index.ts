@@ -24,6 +24,7 @@ import { buildPlotterManifest } from "./plotter.js";
 import {
   panelScreens,
   pickScreen,
+  sharedNames,
   SCENE_PATH,
   screenPath,
   screensPath,
@@ -284,20 +285,24 @@ export default function (app: ServerAPI): Plugin {
   };
 
   /**
-   * PUTs `value` to a panel's `path` and tells whether the panel took it.
-   * The server may answer PENDING first and the result later, or answer
-   * with an error status instead of failing.
+   * PUTs `value` to a panel's `path` and tells whether the panel took it,
+   * refused it, or did not answer in time (and may still switch). The
+   * server may answer PENDING first and the result later, or answer with
+   * an error status instead of failing.
    */
-  const putPanel = (path: string, value: string): Promise<boolean> =>
+  const putPanel = (
+    path: string,
+    value: string,
+  ): Promise<"took" | "refused" | "silent"> =>
     new Promise((resolveTook) => {
       let settled = false;
-      const settle = (took: boolean): void => {
+      const settle = (r: "took" | "refused" | "silent"): void => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        resolveTook(took);
+        resolveTook(r);
       };
-      const timer = setTimeout(() => settle(false), PANEL_PUT_MS);
+      const timer = setTimeout(() => settle("silent"), PANEL_PUT_MS);
       // The server's replies carry state and statusCode; its typings
       // give the update callback no argument.
       const final = (r: unknown): void => {
@@ -309,7 +314,9 @@ export default function (app: ServerAPI): Plugin {
         settle(
           state === "COMPLETED" &&
             typeof statusCode === "number" &&
-            statusCode < 300,
+            statusCode < 300
+            ? "took"
+            : "refused",
         );
       };
       const update = final as () => void;
@@ -318,7 +325,7 @@ export default function (app: ServerAPI): Plugin {
         .then(final)
         .catch((err: unknown) => {
           app.error(`${path}: ${(err as Error).message}`);
-          settle(false);
+          settle("refused");
         });
     });
 
@@ -326,7 +333,8 @@ export default function (app: ServerAPI): Plugin {
    * Shows screen `id` on every display that has it. Returns the displays
    * that took it and the panels that did not, or what came in between: a
    * restart, a later scene, or a layout change before anything switched.
-   * `changed` marks a layout change while the panels answered.
+   * `changed` marks a layout change while the panels answered, `sent` a
+   * restart after the scene went out. Each entry of `failed` says why.
    */
   const showScene = async (
     id: string,
@@ -335,6 +343,7 @@ export default function (app: ServerAPI): Plugin {
   ): Promise<
     | { shown: number; failed: string[]; changed: boolean }
     | "restarted"
+    | "sent"
     | "later"
     | "changed"
   > => {
@@ -347,15 +356,21 @@ export default function (app: ServerAPI): Plugin {
         if ((await screenIds(d)).includes(id)) mine.push(d);
       } catch (err) {
         app.error(`scene ${d.id}: ${(err as Error).message}`);
-        unread.push(d.id);
+        unread.push(`${d.id} (layout unreadable)`);
       }
     }
     if (began !== run) return "restarted";
     if (rev !== sceneRev) return "changed";
     const own = new Set(settings.displays.map((d) => d.id));
-    const panels = panelScreens(app.getSelfPath("displays"), own).filter((p) =>
+    const tree = app.getSelfPath("displays");
+    const panels = panelScreens(tree, own).filter((p) =>
       p.screens.includes(id),
     );
+    // A panel named like one of these displays shares its paths; it cannot
+    // be told apart, so the answer names it instead of passing it over.
+    for (const name of sharedNames(tree, own, id)) {
+      unread.push(`${name} (a panel has the same name)`);
+    }
     if (mine.length === 0 && panels.length === 0) {
       return { shown: 0, failed: unread, changed: false };
     }
@@ -365,10 +380,14 @@ export default function (app: ServerAPI): Plugin {
     const took = await Promise.all(
       panels.map((p) => putPanel(screenPath(p.id), id)),
     );
-    if (began !== run) return "restarted";
-    const failed = panels.filter((_p, i) => !took[i]).map((p) => p.id);
+    if (began !== run) return "sent";
+    const failed = panels.flatMap((p, i) =>
+      took[i] === "took"
+        ? []
+        : [`${p.id} (${took[i] === "silent" ? "no answer yet" : "refused"})`],
+    );
     return {
-      shown: mine.length + panels.length - failed.length,
+      shown: mine.length + took.filter((t) => t === "took").length,
       failed: [...unread, ...failed],
       // The displays stay switched, but the layout they were picked from
       // is gone, so the scene does not count as shown.
@@ -391,6 +410,15 @@ export default function (app: ServerAPI): Plugin {
         const seq = ++scenes;
         showScene(value, began, seq)
           .then((r) => {
+            if (r === "sent") {
+              cb(
+                done(
+                  503,
+                  "the plugin restarted after the scene went out; check the panels",
+                ),
+              );
+              return;
+            }
             if (r === "restarted" || began !== run) {
               cb(done(503, "the plugin restarted"));
               return;

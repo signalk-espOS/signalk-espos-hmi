@@ -95,6 +95,8 @@ describe("plugin", () => {
   let panelLater = false;
   // Set, a panel's later answer waits until the test calls it.
   let panelHeld: Array<() => void> | null = null;
+  // Answers for one panel's path, ahead of panelAnswer.
+  let panelAnswerFor: Record<string, ActionResult> = {};
 
   /** A PUT as the server makes it, answered at once or later. */
   const put = (path: string, value: unknown): Promise<ActionResult> =>
@@ -123,6 +125,7 @@ describe("plugin", () => {
     panelAnswer = { state: "COMPLETED", statusCode: 200 };
     panelLater = false;
     panelHeld = null;
+    panelAnswerFor = {};
     saved = undefined;
     providers = [];
     const app = {
@@ -147,8 +150,10 @@ describe("plugin", () => {
         update: (r: ActionResult) => void,
       ) => {
         panelPuts.push([path, value]);
-        if (!panelLater) return Promise.resolve(panelAnswer);
-        const answer = panelAnswer;
+        if (!panelLater) {
+          return Promise.resolve(panelAnswerFor[path] ?? panelAnswer);
+        }
+        const answer = panelAnswerFor[path] ?? panelAnswer;
         if (panelHeld) panelHeld.push(() => update(answer));
         else setTimeout(() => update(answer), 5);
         return Promise.resolve({ state: "PENDING" });
@@ -628,7 +633,16 @@ describe("plugin", () => {
   });
 
   it("answers 409 when a layout changes while a panel answers", async () => {
-    panels = { "espos-cockpit-1a2b": { screens: { value: ["anchor"] } } };
+    panels = {
+      "espos-cockpit-1a2b": { screens: { value: ["anchor"] } },
+      "espos-cockpit-3c4d": { screens: { value: ["anchor"] } },
+    };
+    panelAnswerFor = {
+      "displays.espos-cockpit-3c4d.screen": {
+        state: "COMPLETED",
+        statusCode: 405,
+      },
+    };
     panelLater = true;
     const held: Array<() => void> = [];
     panelHeld = held;
@@ -647,6 +661,22 @@ describe("plugin", () => {
     const r = await scene;
     expect(r).toMatchObject({ statusCode: 409 });
     expect(r.message).toContain("shown on 1");
+    expect(r.message).toContain("not on espos-cockpit-3c4d (refused)");
+  });
+
+  it("says when a restart came after the scene went out", async () => {
+    panels = { "espos-cockpit-1a2b": { screens: { value: ["anchor"] } } };
+    panelLater = true;
+    const held: Array<() => void> = [];
+    panelHeld = held;
+    const scene = put("displays.scene", "anchor");
+    while (held.length === 0) await new Promise((r) => setTimeout(r, 1));
+    await plugin.stop();
+    await plugin.start({}, () => undefined);
+    for (const answer of held) answer();
+    const r = await scene;
+    expect(r).toMatchObject({ statusCode: 503 });
+    expect(r.message).toContain("after the scene went out");
   });
 
   it("publishes an earlier scene when a later one failed everywhere", async () => {
