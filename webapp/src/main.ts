@@ -117,6 +117,10 @@ async function run(): Promise<void> {
   // Two pushes close together can answer out of order; only the newest
   // request may replace the layout.
   let generation = 0;
+  // The screen last chosen over Signal K for this layout. It outranks the
+  // page's ?screen= when the layout is fetched again (a reconnect), and goes
+  // when a new layout arrives, which starts on its first screen.
+  let remote: string | null = null;
   const show = async (): Promise<void> => {
     const mine = ++generation;
     const layout = await json<Layout>(
@@ -129,7 +133,9 @@ async function run(): Promise<void> {
       return;
     }
     sk.follow(boundPaths(layout));
-    if (screen) {
+    if (remote !== null) {
+      renderer.selectScreen(remote);
+    } else if (screen) {
       // Only this layout's warning is cleared; a connection notice stays.
       const note = `Screen "${screen}" not shown`;
       if (!renderer.selectScreen(screen)) say(note);
@@ -145,7 +151,22 @@ async function run(): Promise<void> {
   const reload = (): void => {
     show().catch((err: unknown) => say((err as Error).message));
   };
-  events.addEventListener("layout", reload);
+  events.addEventListener("layout", () => {
+    remote = null;
+    reload();
+  });
+  // A screen chosen over Signal K (displays.<id>.screen or a scene).
+  events.addEventListener("screen", (ev: MessageEvent<string>) => {
+    try {
+      const { id } = JSON.parse(ev.data) as { id?: unknown };
+      if (typeof id === "string") {
+        remote = id;
+        renderer.selectScreen(id);
+      }
+    } catch {
+      // A malformed event changes nothing.
+    }
+  });
   // The displays were set up anew: this one may be gone, resized or
   // following another.
   events.addEventListener("settings", () => location.reload());
@@ -170,6 +191,9 @@ async function run(): Promise<void> {
     await show();
   };
   events.addEventListener("open", () => {
+    // A layout event may have been missed while the stream was down; the
+    // server sends the screen still chosen right after this.
+    remote = null;
     recheck().catch((err: unknown) => say((err as Error).message));
   });
 

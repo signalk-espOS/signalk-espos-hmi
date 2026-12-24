@@ -34,6 +34,30 @@ Add `screen=<id>` to the address to open on one of the layout's screens
 second monitor that starts on the tanks. A new layout opens on that screen
 again.
 
+### Screens and scenes over Signal K
+
+Each display publishes its screen ids at `displays.<id>.screens` and the
+screen it was last told to show at `displays.<id>.screen`, as an espOS
+panel does under its hostname. A PUT to `displays.<id>.screen` with a
+screen id, `"next"` or `"prev"` turns every open page of that display
+there, so a rule, a button or a voice command can change the screen.
+
+A PUT to `displays.scene` with a screen id shows that screen on every
+display that has one of that id: this plugin's displays and the espOS
+panels that list it, so a scene such as `anchor` turns the whole helm at
+once. It answers 400 when no display has the screen, 502 when none took
+it, and 409 when a later scene or a new layout came first; a
+display whose layout cannot be read is named in the answer and the rest
+still turn. Once a scene has turned its displays, a later scene no longer
+makes it fail: it answers 200, and `displays.scene` names the later one.
+A new layout while the panels answer still gives 409, whose message says
+how many displays turned and which did not. A scene that no display has
+overtakes nothing. "Took it" means the open pages were told and the panels
+answered; a page with an older renderer may stay where it was. A tap on a tab and a
+page's `?screen=` are not reported back, so `screen` says what was chosen
+over Signal K, or the layout's first screen after a push, and `"next"` and
+`"prev"` step on from that.
+
 A display set to **show values only** never switches anything, whoever
 taps it. Its tabs and swipes still change the screen; lists on it do not
 scroll.
