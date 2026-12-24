@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { panelScreens, pickScreen } from "../src/screens.js";
+import { panelScreens, pickScreen, sharedNames } from "../src/screens.js";
 
 describe("pickScreen", () => {
   const ids = ["nav", "engine", "anchor"];
@@ -49,5 +49,27 @@ describe("panelScreens", () => {
 
   it("copes with no displays", () => {
     expect(panelScreens(undefined, new Set())).toEqual([]);
+  });
+});
+
+describe("sharedNames", () => {
+  it("names a display whose screens another source writes too", () => {
+    const tree = {
+      helm: {
+        screens: {
+          value: ["nav"],
+          values: {
+            "signalk-espos-hmi": { value: ["nav"] },
+            "ws.helm": { value: ["nav", "anchor"] },
+          },
+        },
+      },
+      salon: { screens: { value: ["nav", "anchor"] } },
+    };
+    const own = new Set(["helm", "salon"]);
+    expect(sharedNames(tree, own, "anchor")).toEqual(["helm"]);
+    expect(sharedNames(tree, own, "nav")).toEqual(["helm"]);
+    expect(sharedNames(tree, own, "engine")).toEqual([]);
+    expect(sharedNames(undefined, own, "nav")).toEqual([]);
   });
 });

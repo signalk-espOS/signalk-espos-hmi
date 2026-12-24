@@ -52,7 +52,14 @@ still turn. Once a scene has turned its displays, a later scene no longer
 makes it fail: it answers 200, and `displays.scene` names the later one.
 A new layout while the panels answer still gives 409, whose message says
 how many displays turned and which did not. A scene that no display has
-overtakes nothing. "Took it" means the open pages were told and the panels
+overtakes nothing; one that went out to a display or panel does, even if
+every panel then refuses it. Each display left out is named with the
+reason: its layout could not be read, the panel refused, the panel gave
+no answer within ten seconds (it may still switch), or a panel's hostname
+is the same as one of this plugin's displays (rename the display). A
+restart while panels answer gives 503 saying the scene went out, so check
+the panels. Each panel applies the screens in the order it gets them; a
+panel that answers late to one scene may still show it after a newer one. "Took it" means the open pages were told and the panels
 answered; a page with an older renderer may stay where it was. A tap on a tab and a
 page's `?screen=` are not reported back, so `screen` says what was chosen
 over Signal K, or the layout's first screen after a push, and `"next"` and
