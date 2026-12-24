@@ -140,7 +140,11 @@ npm run ci-lint
 `scripts/copy-wasm.sh` stages the renderer from a sibling
 `espos-p4-cockpit-wasm` checkout, or fetches the pinned commit. Keep the
 sibling at or after that commit: an older bundle has no touch and shows
-only the first screen, whatever `?screen=` asks for.
+only the first screen, whatever `?screen=` asks for. A bundle that cannot
+show a lost reading as a dash is never staged, by any build: a local one
+is passed over for the pinned commit, and one left from an earlier build
+is removed, so the page reports the renderer missing rather than showing
+old readings as live.
 
 ## Licence
 
