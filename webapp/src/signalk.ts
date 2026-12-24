@@ -133,7 +133,7 @@ export class SkClient {
       this.retry = 1000;
       if (this.lostTimer !== null) clearTimeout(this.lostTimer);
       this.lostTimer = null;
-      const due = Date.now() + REPLAY_MS;
+      const due = performance.now() + REPLAY_MS;
       for (const key of this.delivered) {
         if (!this.unconfirmed.has(key)) this.unconfirmed.set(key, due);
       }
@@ -190,14 +190,14 @@ export class SkClient {
     this.replayTimer = setTimeout(
       () => {
         this.replayTimer = null;
-        const now = Date.now();
+        const now = performance.now();
         const gone = [...this.unconfirmed]
           .filter(([, due]) => due <= now)
           .map(([key]) => key);
         for (const key of gone) this.value(key, null);
         this.armReplay();
       },
-      Math.max(0, next - Date.now()),
+      Math.max(0, next - performance.now()),
     );
   }
 
