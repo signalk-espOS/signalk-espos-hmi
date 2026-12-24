@@ -43,6 +43,15 @@ describe("LayoutStore", () => {
     expect(await store.read("helm")).toEqual(other);
   });
 
+  it("reads a write still under way once it lands", async () => {
+    const store = new LayoutStore(dir);
+    await store.write("helm", layout);
+    const other = { ...layout, name: "Other" };
+    const writing = store.write("helm", other);
+    expect(await store.read("helm")).toEqual(other);
+    await writing;
+  });
+
   it("treats a damaged file as no layout", async () => {
     await mkdir(path.join(dir, "layouts"));
     await writeFile(path.join(dir, "layouts", "helm.json"), "{nope");

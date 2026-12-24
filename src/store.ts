@@ -21,6 +21,9 @@ export class LayoutStore {
 
   /** The stored layout, or null when there is none or it no longer parses. */
   async read(displayId: string): Promise<Layout | null> {
+    // A run that restarted while a push was writing must see that push;
+    // the old run no longer tells the pages.
+    await this.queues.get(displayId)?.catch(() => undefined);
     let text: string;
     try {
       text = await fs.readFile(this.file(displayId), "utf8");
