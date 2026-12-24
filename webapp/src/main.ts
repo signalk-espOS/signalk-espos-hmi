@@ -23,10 +23,13 @@ const settingsRoot = document.getElementById("settings") as HTMLElement;
 
 // The connection's state stays on screen beside any other notice, which
 // may come and go while the server is gone.
+let rendererNote: string | null = null;
 let linkNote: string | null = null;
 let otherNote: string | null = null;
 function showNotes(): void {
-  const text = [linkNote, otherNote].filter((t) => t !== null).join(" · ");
+  const text = [rendererNote, linkNote, otherNote]
+    .filter((t) => t !== null)
+    .join(" · ");
   notice.textContent = text;
   notice.hidden = text === "";
 }
@@ -99,18 +102,10 @@ async function run(): Promise<void> {
     onMeta: (p, m) => renderer.setMeta(p, m),
     onNotifications: (rows) => renderer.setNotifications(rows),
     onMode: (mode) => renderer.setTheme(mode === "night" ? "night" : "auto"),
-    // The readings on screen are not live while the server is gone; a
-    // renderer that cannot dash them out says so here instead.
     onConnection: (up) => {
-      // a reconnect clears every notice, as it always has
+      // a reconnect clears every other notice, as it always has
       if (up) say(null);
-      sayLink(
-        up
-          ? null
-          : renderer.canClear
-            ? "Connecting to Signal K…"
-            : "Connecting to Signal K… The readings shown are not live: update the renderer",
-      );
+      sayLink(up ? null : "Connecting to Signal K…");
     },
   });
 
@@ -134,6 +129,14 @@ async function run(): Promise<void> {
         ? Promise.resolve(false)
         : sk.api(method, path, json, signal),
   );
+
+  // A renderer that cannot dash out a lost reading may show old values as
+  // if live, so the page says so for as long as it runs.
+  if (!renderer.canClear) {
+    rendererNote =
+      "This renderer cannot show a lost reading as a dash: update it";
+    showNotes();
+  }
 
   // A second screen at the helm can open on its own page: ?screen=<id>.
   // A new layout starts on its first screen, so the choice is made again.

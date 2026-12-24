@@ -110,17 +110,23 @@ jobs:
             echo "branch=$branch"
           } >> "$GITHUB_OUTPUT"
 
-      # A release whose bundle is missing would turn the pull request red for
-      # a reason that is not this repository's.
+      # A release whose bundle is missing, or cannot clear a reading (which
+      # copy-wasm.sh refuses to stage), would turn the pull request red for a
+      # reason that is not this repository's, after an older usable pin pull
+      # request was closed for it. Stop before either.
       - name: Check the bundle is there
         if: steps.target.outputs.bump == 'true'
         env:
           SHA: ${{ steps.target.outputs.sha }}
         run: |
-          for f in jlp_wasm.js jlp_wasm.wasm; do
-            curl -fsSI --connect-timeout 10 --max-time 60 \
-              "https://raw.githubusercontent.com/$WASM_REPO/$SHA/public/$f" > /dev/null
-          done
+          base="https://raw.githubusercontent.com/$WASM_REPO/$SHA/public"
+          curl -fsSI --connect-timeout 10 --max-time 60 "$base/jlp_wasm.wasm" > /dev/null
+          # into a file: grep -q stopping early would fail curl under pipefail
+          curl -fsSL --connect-timeout 10 --max-time 120 "$base/jlp_wasm.js" -o "$RUNNER_TEMP/jlp_wasm.js"
+          if ! grep -q '_jlp_set_value_null' "$RUNNER_TEMP/jlp_wasm.js"; then
+            echo "::error::the renderer at $SHA cannot clear a reading (no _jlp_set_value_null); no pin pull request"
+            exit 1
+          fi
 
       - name: Get the App token
         id: app-token
