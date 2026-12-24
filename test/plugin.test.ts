@@ -590,6 +590,31 @@ describe("plugin", () => {
     expect(JSON.stringify(published.at(-1))).toContain('"anchor"');
   });
 
+  it("says a same-name panel may not have switched", async () => {
+    await call(
+      "admin POST /displays/:id/layout",
+      req(
+        { id: "helm" },
+        {
+          schema: 1,
+          name: "Anchor",
+          screens: [{ id: "anchor", widgets: [] }],
+        },
+      ),
+    );
+    panels = {
+      helm: {
+        screens: {
+          values: { "espos-helm": { value: ["anchor"] } },
+        },
+      },
+    };
+    const r = await put("displays.scene", "anchor");
+    expect(r.message).toContain(
+      "helm (shown here, but another source writes its screens: a panel with the same name may not have switched)",
+    );
+  });
+
   it("waits for a panel's answer and reports one that refuses", async () => {
     panels = { "espos-cockpit-1a2b": { screens: { value: ["anchor"] } } };
     panelLater = true;

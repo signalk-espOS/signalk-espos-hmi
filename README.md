@@ -57,7 +57,10 @@ every panel then refuses it. Each display left out is named with the
 reason: its layout could not be read, the panel refused, the panel gave
 no answer within ten seconds (it may still switch), or another source
 writes the display's screens, most likely a panel whose hostname is the
-same as one of this plugin's displays. A display keeps its id
+same as one of this plugin's displays; when this plugin's display of
+that name lists the screen too, it is shown, and the answer says the
+panel may not have switched. A restart of the plugin while the scene is
+on its way answers 503 and names no display. A display keeps its id
 when its name changes, so change the panel's hostname in its espOS
 settings instead. A
 restart while panels answer gives 503 saying the scene went out, so check
