@@ -45,7 +45,8 @@ there, so a rule, a button or a voice command can change the screen.
 A PUT to `displays.scene` with a screen id shows that screen on every
 display that has one of that id: this plugin's displays and the espOS
 panels that list it, so a scene such as `anchor` turns the whole helm at
-once. It answers 400 when no display has the screen, 502 when none took
+once. It answers 400 when no display has the screen (only a same-name
+panel listing it still counts as none, and is named), 502 when none took
 it, and 409 when a later scene or a new layout came first; a
 display whose layout cannot be read is named in the answer and the rest
 still turn. Once a scene has turned its displays, a later scene no longer

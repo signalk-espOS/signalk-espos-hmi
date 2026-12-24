@@ -341,7 +341,13 @@ export default function (app: ServerAPI): Plugin {
     began: number,
     seq: number,
   ): Promise<
-    | { shown: number; failed: string[]; changed: boolean }
+    | {
+        shown: number;
+        failed: string[];
+        changed: boolean;
+        // nothing went out, and no layout was left unread
+        nowhere?: boolean;
+      }
     | "restarted"
     | "sent"
     | "later"
@@ -371,15 +377,21 @@ export default function (app: ServerAPI): Plugin {
     // This plugin's own display of that name is still shown, so the answer
     // says the panel is the one that may have been passed over.
     const ours = new Set(mine.map((d) => d.id));
+    const shared: string[] = [];
     for (const name of sharedNames(tree, own, id, PLUGIN_ID)) {
-      unread.push(
+      shared.push(
         ours.has(name)
           ? `${name} (shown here, but another source writes its screens: a panel with the same name may not have switched)`
           : `${name} (another source writes its screens, likely a panel with the same name)`,
       );
     }
     if (mine.length === 0 && panels.length === 0) {
-      return { shown: 0, failed: unread, changed: false };
+      return {
+        shown: 0,
+        failed: [...unread, ...shared],
+        changed: false,
+        nowhere: unread.length === 0,
+      };
     }
     if (seq < acting) return "later";
     acting = seq;
@@ -395,7 +407,7 @@ export default function (app: ServerAPI): Plugin {
     );
     return {
       shown: mine.length + took.filter((t) => t === "took").length,
-      failed: [...unread, ...failed],
+      failed: [...unread, ...shared, ...failed],
       // The displays stay switched, but the layout they were picked from
       // is gone, so the scene does not count as shown.
       changed: rev !== sceneRev,
@@ -451,8 +463,16 @@ export default function (app: ServerAPI): Plugin {
               );
               return;
             }
-            if (shown === 0 && failed.length === 0) {
-              cb(done(400, `no display has screen ${JSON.stringify(value)}`));
+            // Sent nowhere: a screen only another source lists is still
+            // one this plugin has no display for.
+            if (shown === 0 && (failed.length === 0 || r.nowhere === true)) {
+              const why = failed.length ? `; ${failed.join(", ")}` : "";
+              cb(
+                done(
+                  400,
+                  `no display has screen ${JSON.stringify(value)}${why}`,
+                ),
+              );
               return;
             }
             if (shown === 0) {

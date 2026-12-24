@@ -590,6 +590,20 @@ describe("plugin", () => {
     expect(JSON.stringify(published.at(-1))).toContain('"anchor"');
   });
 
+  it("sends nothing for a screen only a same-name panel lists", async () => {
+    panels = {
+      helm: {
+        screens: {
+          values: { "espos-helm": { value: ["anchor"] } },
+        },
+      },
+    };
+    const r = await put("displays.scene", "anchor");
+    expect(r.statusCode).toBe(400);
+    expect(r.message).toContain("helm (another source writes its screens");
+    expect(panelPuts).toEqual([]);
+  });
+
   it("says a same-name panel may not have switched", async () => {
     await call(
       "admin POST /displays/:id/layout",
