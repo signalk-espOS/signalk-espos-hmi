@@ -90,4 +90,17 @@ describe("sharedNames", () => {
     expect(sharedNames(tree, own, "anchor", self)).toEqual([]);
     expect(sharedNames(tree, own, "nav", self)).toEqual(["helm"]);
   });
+
+  it("names a display only a panel writes", () => {
+    const own = new Set(["helm"]);
+    const self = "signalk-espos-hmi";
+    const panel = {
+      helm: { screens: { value: ["nav"], $source: "ws.helm" } },
+    };
+    const mine = {
+      helm: { screens: { value: ["nav"], $source: self } },
+    };
+    expect(sharedNames(panel, own, "nav", self)).toEqual(["helm"]);
+    expect(sharedNames(mine, own, "nav", self)).toEqual([]);
+  });
 });

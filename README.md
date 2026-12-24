@@ -55,8 +55,9 @@ how many displays turned and which did not. A scene that no display has
 overtakes nothing; one that went out to a display or panel does, even if
 every panel then refuses it. Each display left out is named with the
 reason: its layout could not be read, the panel refused, the panel gave
-no answer within ten seconds (it may still switch), or a panel's hostname
-is the same as one of this plugin's displays. A display keeps its id
+no answer within ten seconds (it may still switch), or another source
+writes the display's screens, most likely a panel whose hostname is the
+same as one of this plugin's displays. A display keeps its id
 when its name changes, so change the panel's hostname in its espOS
 settings instead. A
 restart while panels answer gives 503 saying the scene went out, so check

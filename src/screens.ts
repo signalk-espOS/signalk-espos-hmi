@@ -54,8 +54,9 @@ export function panelScreens(
  * This plugin's displays whose screens path another source writes too
  * (an espOS panel whose hostname is the display's id) where some source
  * lists `screen`. The server keeps one entry per source under `values`
- * once there are two; only another source's list counts, so this
- * plugin's own `selfSource` entry never makes a display look shared.
+ * once there are two, and names the only one in `$source`; only another
+ * source's list counts, so this plugin's own `selfSource` entry never
+ * makes a display look shared.
  */
 export function sharedNames(
   tree: unknown,
@@ -67,13 +68,23 @@ export function sharedNames(
   const out: string[] = [];
   for (const [id, node] of Object.entries(tree as Record<string, unknown>)) {
     if (!own.has(id) || typeof node !== "object" || node === null) continue;
-    const values = (node as { screens?: { values?: unknown } }).screens?.values;
-    if (typeof values !== "object" || values === null) continue;
-    const entries = Object.entries(values as Record<string, unknown>);
-    if (entries.length < 2) continue;
-    const others = entries
-      .filter(([source]) => source !== selfSource)
-      .map(([, v]) => (v as { value?: unknown } | null)?.value);
+    const screens = (node as { screens?: unknown }).screens;
+    if (typeof screens !== "object" || screens === null) continue;
+    const { values, value, $source } = screens as {
+      values?: unknown;
+      value?: unknown;
+      $source?: unknown;
+    };
+    // One writer has no `values`, only its `$source`: a panel alone when
+    // this plugin could not publish the display's own list.
+    const others =
+      typeof values === "object" && values !== null
+        ? Object.entries(values as Record<string, unknown>)
+            .filter(([source]) => source !== selfSource)
+            .map(([, v]) => (v as { value?: unknown } | null)?.value)
+        : typeof $source === "string" && $source !== selfSource
+          ? [value]
+          : [];
     if (others.some((l) => Array.isArray(l) && l.includes(screen))) {
       out.push(id);
     }

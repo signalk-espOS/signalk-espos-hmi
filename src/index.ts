@@ -369,7 +369,9 @@ export default function (app: ServerAPI): Plugin {
     // A panel named like one of these displays shares its paths; it cannot
     // be told apart, so the answer names it instead of passing it over.
     for (const name of sharedNames(tree, own, id, PLUGIN_ID)) {
-      unread.push(`${name} (a panel has the same name)`);
+      unread.push(
+        `${name} (another source writes its screens, likely a panel with the same name)`,
+      );
     }
     if (mine.length === 0 && panels.length === 0) {
       return { shown: 0, failed: unread, changed: false };
