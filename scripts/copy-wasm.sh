@@ -30,11 +30,23 @@ required() { [[ "${flag}" =~ ^(1|true|yes|on)$ ]]; }
 
 mkdir -p "${DEST}"
 
+# Without the null setter a reading cannot go back to a dash: a lost
+# server would leave the last values on screen as if they were live. A
+# release refuses such a renderer; other builds say so.
+staged() {
+  if grep -q '_jlp_set_value_null' "${DEST}/jlp_wasm.js"; then
+    exit 0
+  fi
+  echo "[copy-wasm] this renderer cannot clear a reading (no _jlp_set_value_null)" >&2
+  if required; then exit 1; fi
+  exit 0
+}
+
 # A release takes the pinned bundle only, never a local working tree.
 if ! required && [[ -f "${SRC}/jlp_wasm.js" && -f "${SRC}/jlp_wasm.wasm" ]]; then
   cp -f "${SRC}/jlp_wasm.js" "${SRC}/jlp_wasm.wasm" "${DEST}/"
   echo "[copy-wasm] copied the renderer from ${SRC}"
-  exit 0
+  staged
 fi
 
 # Both files land beside the target and move into place together, so a
@@ -46,7 +58,7 @@ if fetch jlp_wasm.js && fetch jlp_wasm.wasm; then
   mv -f "${DEST}/jlp_wasm.js.part" "${DEST}/jlp_wasm.js"
   mv -f "${DEST}/jlp_wasm.wasm.part" "${DEST}/jlp_wasm.wasm"
   echo "[copy-wasm] fetched the renderer at ${JLP_WASM_REF}"
-  exit 0
+  staged
 fi
 rm -f "${DEST}/jlp_wasm.js.part" "${DEST}/jlp_wasm.wasm.part"
 
@@ -56,6 +68,6 @@ if required; then
 fi
 if [[ -f "${DEST}/jlp_wasm.js" && -f "${DEST}/jlp_wasm.wasm" ]]; then
   echo "[copy-wasm] fetch failed; keeping the renderer already staged" >&2
-  exit 0
+  staged
 fi
 echo "[copy-wasm] no renderer: the display page will say so" >&2
