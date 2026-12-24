@@ -74,6 +74,21 @@ describe("boundPaths", () => {
       "tanks.fuel.0.currentLevel",
     ]);
   });
+
+  it("subscribes no empty bind", () => {
+    const r = checkLayout({
+      schema: 1,
+      name: "Empty",
+      screens: [
+        {
+          id: "s",
+          widgets: [{ type: "position", id: "p", bind: "" }],
+        },
+      ],
+    });
+    if (!r.ok) throw new Error(r.err);
+    expect(boundPaths(r.layout)).toEqual(["navigation.position"]);
+  });
 });
 
 describe("boundPaths of the level widgets", () => {

@@ -218,7 +218,11 @@ export function boundPaths(layout: Layout): string[] {
   const paths = new Set<string>();
   for (const s of layout.screens) {
     for (const w of s.widgets) {
-      if (typeof w.bind === "string" && !w.bind.startsWith("@")) {
+      if (
+        typeof w.bind === "string" &&
+        w.bind !== "" &&
+        !w.bind.startsWith("@")
+      ) {
         paths.add(w.bind);
       }
       for (const key of SIDE_BINDS) {
