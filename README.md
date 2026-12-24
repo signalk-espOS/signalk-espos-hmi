@@ -56,7 +56,9 @@ overtakes nothing; one that went out to a display or panel does, even if
 every panel then refuses it. Each display left out is named with the
 reason: its layout could not be read, the panel refused, the panel gave
 no answer within ten seconds (it may still switch), or a panel's hostname
-is the same as one of this plugin's displays (rename the display). A
+is the same as one of this plugin's displays. A display keeps its id
+when its name changes, so change the panel's hostname in its espOS
+settings instead. A
 restart while panels answer gives 503 saying the scene went out, so check
 the panels. Each panel applies the screens in the order it gets them; a
 panel that answers late to one scene may still show it after a newer one. "Took it" means the open pages were told and the panels

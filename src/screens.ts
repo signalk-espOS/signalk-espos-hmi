@@ -54,12 +54,14 @@ export function panelScreens(
  * This plugin's displays whose screens path another source writes too
  * (an espOS panel whose hostname is the display's id) where some source
  * lists `screen`. The server keeps one entry per source under `values`
- * once there are two.
+ * once there are two; only another source's list counts, so this
+ * plugin's own `selfSource` entry never makes a display look shared.
  */
 export function sharedNames(
   tree: unknown,
   own: ReadonlySet<string>,
   screen: string,
+  selfSource: string,
 ): string[] {
   if (typeof tree !== "object" || tree === null) return [];
   const out: string[] = [];
@@ -67,11 +69,12 @@ export function sharedNames(
     if (!own.has(id) || typeof node !== "object" || node === null) continue;
     const values = (node as { screens?: { values?: unknown } }).screens?.values;
     if (typeof values !== "object" || values === null) continue;
-    const lists = Object.values(values as Record<string, unknown>).map(
-      (v) => (v as { value?: unknown } | null)?.value,
-    );
-    if (lists.length < 2) continue;
-    if (lists.some((l) => Array.isArray(l) && l.includes(screen))) {
+    const entries = Object.entries(values as Record<string, unknown>);
+    if (entries.length < 2) continue;
+    const others = entries
+      .filter(([source]) => source !== selfSource)
+      .map(([, v]) => (v as { value?: unknown } | null)?.value);
+    if (others.some((l) => Array.isArray(l) && l.includes(screen))) {
       out.push(id);
     }
   }

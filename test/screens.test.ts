@@ -67,9 +67,27 @@ describe("sharedNames", () => {
       salon: { screens: { value: ["nav", "anchor"] } },
     };
     const own = new Set(["helm", "salon"]);
-    expect(sharedNames(tree, own, "anchor")).toEqual(["helm"]);
-    expect(sharedNames(tree, own, "nav")).toEqual(["helm"]);
-    expect(sharedNames(tree, own, "engine")).toEqual([]);
-    expect(sharedNames(undefined, own, "nav")).toEqual([]);
+    const self = "signalk-espos-hmi";
+    expect(sharedNames(tree, own, "anchor", self)).toEqual(["helm"]);
+    expect(sharedNames(tree, own, "nav", self)).toEqual(["helm"]);
+    expect(sharedNames(tree, own, "engine", self)).toEqual([]);
+    expect(sharedNames(undefined, own, "nav", self)).toEqual([]);
+  });
+
+  it("goes by the panel's list, not this plugin's", () => {
+    const tree = {
+      helm: {
+        screens: {
+          values: {
+            "signalk-espos-hmi": { value: ["anchor"] },
+            "ws.helm": { value: ["nav"] },
+          },
+        },
+      },
+    };
+    const own = new Set(["helm"]);
+    const self = "signalk-espos-hmi";
+    expect(sharedNames(tree, own, "anchor", self)).toEqual([]);
+    expect(sharedNames(tree, own, "nav", self)).toEqual(["helm"]);
   });
 });
