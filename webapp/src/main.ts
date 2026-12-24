@@ -21,9 +21,22 @@ const notice = document.getElementById("notice") as HTMLDivElement;
 const picker = document.getElementById("picker") as HTMLDivElement;
 const settingsRoot = document.getElementById("settings") as HTMLElement;
 
+// The connection's state stays on screen beside any other notice, which
+// may come and go while the server is gone.
+let linkNote: string | null = null;
+let otherNote: string | null = null;
+function showNotes(): void {
+  const text = [linkNote, otherNote].filter((t) => t !== null).join(" · ");
+  notice.textContent = text;
+  notice.hidden = text === "";
+}
 function say(text: string | null): void {
-  notice.textContent = text ?? "";
-  notice.hidden = text === null;
+  otherNote = text;
+  showNotes();
+}
+function sayLink(text: string | null): void {
+  linkNote = text;
+  showNotes();
 }
 
 async function json<T>(url: string): Promise<T> {
@@ -88,14 +101,17 @@ async function run(): Promise<void> {
     onMode: (mode) => renderer.setTheme(mode === "night" ? "night" : "auto"),
     // The readings on screen are not live while the server is gone; a
     // renderer that cannot dash them out says so here instead.
-    onConnection: (up) =>
-      say(
+    onConnection: (up) => {
+      // a reconnect clears every notice, as it always has
+      if (up) say(null);
+      sayLink(
         up
           ? null
           : renderer.canClear
             ? "Connecting to Signal K…"
             : "Connecting to Signal K… The readings shown are not live: update the renderer",
-      ),
+      );
+    },
   });
 
   const renderer = await Renderer.load(
@@ -145,10 +161,10 @@ async function run(): Promise<void> {
     if (remote !== null) {
       renderer.selectScreen(remote);
     } else if (screen) {
-      // Only this layout's warning is cleared; a connection notice stays.
+      // Only this layout's warning is cleared.
       const note = `Screen "${screen}" not shown`;
       if (!renderer.selectScreen(screen)) say(note);
-      else if (notice.textContent === note) say(null);
+      else if (otherNote === note) say(null);
     }
   };
   await show();
