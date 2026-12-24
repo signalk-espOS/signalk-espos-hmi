@@ -644,7 +644,44 @@ describe("plugin", () => {
       ),
     );
     for (const answer of held) answer();
-    expect(await scene).toMatchObject({ statusCode: 409 });
+    const r = await scene;
+    expect(r).toMatchObject({ statusCode: 409 });
+    expect(r.message).toContain("shown on 1");
+  });
+
+  it("publishes an earlier scene when a later one failed everywhere", async () => {
+    panels = {
+      "espos-cockpit-1a2b": { screens: { value: ["anchor"] } },
+      "espos-cockpit-3c4d": { screens: { value: ["sail"] } },
+    };
+    panelLater = true;
+    const held: Array<() => void> = [];
+    panelHeld = held;
+    const anchor = put("displays.scene", "anchor");
+    while (held.length < 1) await new Promise((r) => setTimeout(r, 1));
+    panelAnswer = { state: "COMPLETED", statusCode: 405 };
+    const sail = put("displays.scene", "sail");
+    while (held.length < 2) await new Promise((r) => setTimeout(r, 1));
+    held[1]?.();
+    expect(await sail).toMatchObject({ statusCode: 502 });
+    held[0]?.();
+    expect(await anchor).toMatchObject({ statusCode: 200 });
+    const scenes = published
+      .flatMap(
+        (u) =>
+          (u as { values?: { path: string; value: unknown }[] }).values ?? [],
+      )
+      .filter((v) => v.path === "displays.scene")
+      .map((v) => v.value);
+    expect(scenes.at(-1)).toBe("anchor");
+  });
+
+  it("lets no scene with nowhere to go overtake one that has", async () => {
+    panels = { "espos-cockpit-1a2b": { screens: { value: ["anchor"] } } };
+    const first = put("displays.scene", "anchor");
+    const nowhere = put("displays.scene", "nowhere");
+    expect(await nowhere).toMatchObject({ statusCode: 400 });
+    expect(await first).toMatchObject({ statusCode: 200 });
   });
 
   it("registers its PUT handlers again after a restart", async () => {

@@ -96,8 +96,13 @@ export default function (app: ServerAPI): Plugin {
   // Counts starts and stops, so work begun in one run cannot change the
   // state of a later one.
   let run = 0;
-  // Counts scenes, so a slow one cannot undo a later one.
+  // Numbers scenes as they come in; `acting` is the latest one that
+  // switched anything, so a slow scene cannot undo a later one and a
+  // scene with nowhere to go overtakes nothing.
   let scenes = 0;
+  let acting = 0;
+  // The latest scene published; one that failed everywhere publishes nothing.
+  let published = 0;
   // Count layout pushes and settings saves: a screen looked up in a layout
   // that changed meanwhile may not be in the new one. Per display, so a
   // push to one does not drop the work of another; a scene looks at every
@@ -320,14 +325,18 @@ export default function (app: ServerAPI): Plugin {
   /**
    * Shows screen `id` on every display that has it. Returns the displays
    * that took it and the panels that did not, or what came in between: a
-   * restart, or a later scene.
+   * restart, a later scene, or a layout change before anything switched.
+   * `changed` marks a layout change while the panels answered.
    */
   const showScene = async (
     id: string,
     began: number,
     seq: number,
   ): Promise<
-    { shown: number; failed: string[] } | "restarted" | "later" | "changed"
+    | { shown: number; failed: string[]; changed: boolean }
+    | "restarted"
+    | "later"
+    | "changed"
   > => {
     const rev = sceneRev;
     const mine: DisplayProfile[] = [];
@@ -342,24 +351,28 @@ export default function (app: ServerAPI): Plugin {
       }
     }
     if (began !== run) return "restarted";
-    if (seq !== scenes) return "later";
     if (rev !== sceneRev) return "changed";
-    for (const d of mine) showScreen(d, id);
     const own = new Set(settings.displays.map((d) => d.id));
     const panels = panelScreens(app.getSelfPath("displays"), own).filter((p) =>
       p.screens.includes(id),
     );
+    if (mine.length === 0 && panels.length === 0) {
+      return { shown: 0, failed: unread, changed: false };
+    }
+    if (seq < acting) return "later";
+    acting = seq;
+    for (const d of mine) showScreen(d, id);
     const took = await Promise.all(
       panels.map((p) => putPanel(screenPath(p.id), id)),
     );
-    // The displays stay switched, but a layout that changed while the
-    // panels answered makes the scene's success stale.
     if (began !== run) return "restarted";
-    if (rev !== sceneRev) return "changed";
     const failed = panels.filter((_p, i) => !took[i]).map((p) => p.id);
     return {
       shown: mine.length + panels.length - failed.length,
       failed: [...unread, ...failed],
+      // The displays stay switched, but the layout they were picked from
+      // is gone, so the scene does not count as shown.
+      changed: rev !== sceneRev,
     };
   };
 
@@ -390,7 +403,19 @@ export default function (app: ServerAPI): Plugin {
               cb(done(409, "a layout changed; try again"));
               return;
             }
-            const { shown, failed } = r;
+            const { shown, failed, changed } = r;
+            if (changed) {
+              // Some displays may have switched; say which did not, so a
+              // caller knows what to put right before trying again.
+              const not = failed.length ? `; not on ${failed.join(", ")}` : "";
+              cb(
+                done(
+                  409,
+                  `a layout changed while the panels answered; shown on ${shown}${not}`,
+                ),
+              );
+              return;
+            }
             if (shown === 0 && failed.length === 0) {
               cb(done(400, `no display has screen ${JSON.stringify(value)}`));
               return;
@@ -400,7 +425,8 @@ export default function (app: ServerAPI): Plugin {
               return;
             }
             // A later scene that answered sooner keeps the published name.
-            if (seq === scenes) {
+            if (seq > published) {
+              published = seq;
               app.handleMessage(PLUGIN_ID, {
                 updates: [{ values: [{ path: SCENE_PATH as Path, value }] }],
               });
