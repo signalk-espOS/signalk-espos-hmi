@@ -49,9 +49,10 @@ once. It answers 400 when no display has the screen, 502 when none took
 it, and 409 when a later scene or a new layout came in between; a
 display whose layout cannot be read is named in the answer and the rest
 still turn. "Took it" means the open pages were told and the panels
-answered; a page with an older renderer may stay where it was. A tap on a tab is
-not reported back, so `screen` says what was chosen over Signal K, or the
-layout's first screen after a push.
+answered; a page with an older renderer may stay where it was. A tap on a tab and a
+page's `?screen=` are not reported back, so `screen` says what was chosen
+over Signal K, or the layout's first screen after a push, and `"next"` and
+`"prev"` step on from that.
 
 A display set to **show values only** never switches anything, whoever
 taps it. Its tabs and swipes still change the screen; lists on it do not

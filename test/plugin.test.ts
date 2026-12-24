@@ -93,6 +93,8 @@ describe("plugin", () => {
   // What a panel answers a PUT with: at once, or PENDING and this later.
   let panelAnswer: ActionResult = { state: "COMPLETED", statusCode: 200 };
   let panelLater = false;
+  // Set, a panel's later answer waits until the test calls it.
+  let panelHeld: Array<() => void> | null = null;
 
   /** A PUT as the server makes it, answered at once or later. */
   const put = (path: string, value: unknown): Promise<ActionResult> =>
@@ -120,6 +122,7 @@ describe("plugin", () => {
     panels = undefined;
     panelAnswer = { state: "COMPLETED", statusCode: 200 };
     panelLater = false;
+    panelHeld = null;
     saved = undefined;
     providers = [];
     const app = {
@@ -145,7 +148,9 @@ describe("plugin", () => {
       ) => {
         panelPuts.push([path, value]);
         if (!panelLater) return Promise.resolve(panelAnswer);
-        setTimeout(() => update(panelAnswer), 5);
+        const answer = panelAnswer;
+        if (panelHeld) panelHeld.push(() => update(answer));
+        else setTimeout(() => update(answer), 5);
         return Promise.resolve({ state: "PENDING" });
       },
       setPluginStatus: (s: string) => {
@@ -620,6 +625,26 @@ describe("plugin", () => {
       .filter((v) => v.path === "displays.scene")
       .map((v) => v.value);
     expect(scenes.at(-1)).toBe("anchor");
+  });
+
+  it("answers 409 when a layout changes while a panel answers", async () => {
+    panels = { "espos-cockpit-1a2b": { screens: { value: ["anchor"] } } };
+    panelLater = true;
+    const held: Array<() => void> = [];
+    panelHeld = held;
+    const scene = put("displays.scene", "anchor");
+    while (panelPuts.length === 0) {
+      await new Promise((r) => setTimeout(r, 1));
+    }
+    await call(
+      "admin POST /displays/:id/layout",
+      req(
+        { id: "helm" },
+        { schema: 1, name: "New", screens: [{ id: "nav", widgets: [] }] },
+      ),
+    );
+    for (const answer of held) answer();
+    expect(await scene).toMatchObject({ statusCode: 409 });
   });
 
   it("registers its PUT handlers again after a restart", async () => {

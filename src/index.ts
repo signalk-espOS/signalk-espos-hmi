@@ -256,8 +256,9 @@ export default function (app: ServerAPI): Plugin {
                 cb(done(409, "the layout changed; try again"));
                 return;
               }
-              // Before any choice the page shows the first screen, so
-              // "next" goes on from there.
+              // A tap and a page's ?screen= are not reported, so "next"
+              // goes on from the published screen: the last choice, or
+              // the first screen.
               const pick = pickScreen(ids, chosen.get(id) ?? ids[0], value);
               if (pick === null) {
                 cb(done(400, `no screen ${JSON.stringify(value)}`));
@@ -351,6 +352,10 @@ export default function (app: ServerAPI): Plugin {
     const took = await Promise.all(
       panels.map((p) => putPanel(screenPath(p.id), id)),
     );
+    // The displays stay switched, but a layout that changed while the
+    // panels answered makes the scene's success stale.
+    if (began !== run) return "restarted";
+    if (rev !== sceneRev) return "changed";
     const failed = panels.filter((_p, i) => !took[i]).map((p) => p.id);
     return {
       shown: mine.length + panels.length - failed.length,
