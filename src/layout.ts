@@ -166,7 +166,9 @@ export function fixedPaths(w: LayoutWidget): string[] {
     case "horizon":
       return ["navigation.attitude"];
     // A position is an object {latitude, longitude}, fed as field subjects.
+    // An @ bind is the page's own source, not a Signal K path.
     case "position":
+      if (typeof w.bind === "string" && w.bind.startsWith("@")) return [];
       return [
         typeof w.bind === "string" && w.bind !== ""
           ? w.bind

@@ -222,6 +222,9 @@ describe("boundPaths of the sailing instruments", () => {
         bind: "navigation.course.nextPoint.position",
       }),
     ).toEqual(["navigation.course.nextPoint.position"]);
+    expect(fixedPaths({ type: "position", id: "p", bind: "@clock" })).toEqual(
+      [],
+    );
   });
 
   it("reads the own vessel for the chart", () => {
