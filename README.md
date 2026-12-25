@@ -61,12 +61,12 @@ no answer within ten seconds or the server lost the request on its way
 writes the display's screens, most likely a panel whose hostname is the
 same as one of this plugin's displays; when this plugin's display of
 that name lists the screen too, it is shown, and the answer says the
-panel may not have switched. A restart of the plugin while the scene is
-on its way answers 503 and names no display. A display keeps its id
-when its name changes, so change the panel's hostname in its espOS
-settings instead. A
-restart while panels answer gives 503 saying the scene went out, so check
-the panels. Each panel applies the screens in the order it gets them; a
+panel may not have switched. A display keeps its id when its name
+changes, so change the panel's hostname in its espOS settings instead.
+A restart of the plugin while the scene is on its way answers 503 and
+names no display: before the scene went out the message says only that
+the plugin restarted, and after it went out it says that it went out, so
+check the panels. Each panel applies the screens in the order it gets them; a
 panel that answers late to one scene may still show it after a newer one. "Took it" means the open pages were told and the panels
 answered; a page with an older renderer may stay where it was. A tap on a tab and a
 page's `?screen=` are not reported back, so `screen` says what was chosen
