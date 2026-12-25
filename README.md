@@ -168,6 +168,11 @@ is passed over for the pinned commit, and one left from an earlier build
 is removed, so the page reports the renderer missing rather than showing
 old readings as live.
 
+`npm run test:renderer` runs the staged renderer in Chromium (Playwright;
+`npx playwright install chromium` once, or `CHROMIUM_PATH` for another
+browser) and checks that a lost reading goes back to a dash, on a null and
+after `stale_s`. CI runs it on the pinned bundle.
+
 ## Licence
 
 Apache License 2.0.
