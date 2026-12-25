@@ -47,7 +47,7 @@ env:
 jobs:
   bump:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
       pull-requests: write
@@ -146,6 +146,27 @@ jobs:
           if ! grep -q '_jlp_set_value_null' "$RUNNER_TEMP/jlp_wasm.js" \
             || ! grep -aq 'stale_s' "$RUNNER_TEMP/jlp_wasm.wasm"; then
             echo "::error::the renderer at $SHA cannot clear a reading or reads no stale_s, which copy-wasm.sh requires; no pin pull request"
+            exit 1
+          fi
+
+      # The markers say what the bundle offers, not that it works: run it as
+      # CI would (test/renderer.ts) before a pull request is opened and an
+      # older usable one closed for it.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.target.outputs.bump == 'true'
+        with:
+          node-version: 24
+      - name: Check the bundle in a browser
+        if: steps.target.outputs.bump == 'true'
+        env:
+          JLP_WASM_REF: ${{ steps.target.outputs.sha }}
+          REQUIRE_WASM: "1"
+        run: |
+          npm ci --ignore-scripts
+          bash scripts/copy-wasm.sh
+          npx playwright install --with-deps chromium
+          if ! npm run test:renderer; then
+            echo "::error::the renderer at $JLP_WASM_REF fails the browser check; no pin pull request"
             exit 1
           fi
 

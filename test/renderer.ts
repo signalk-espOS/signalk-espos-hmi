@@ -3,7 +3,9 @@
 // shows before its first value, both on a null and after a layout's
 // stale_s, and the tile beside it keeps its value. LVGL draws to a canvas
 // with no text to read, so the check compares the tile's pixels with
-// themselves: before any value, with one, and after it is gone.
+// themselves: before any value, with one, and after it is gone. An on/off
+// tile (a toggle, a whole-number value in the renderer) keeps its state on
+// a null instead, as a cleared one would read as off.
 //
 // Node runs this file directly (type stripping): erasable TypeScript only.
 // CHROMIUM_PATH picks a browser other than the one Playwright installed.
@@ -17,12 +19,13 @@ import { chromium, type Page } from "playwright";
 interface Jlp {
   run(layout: unknown): string;
   float(path: string, v: number): void;
+  int(path: string, v: number): void;
   nul(path: string): void;
 }
 
 const WASM_DIR = join(import.meta.dirname, "..", "webapp", "public", "wasm");
 const W = 480;
-const H = 200;
+const H = 300;
 
 const PAGE = `<!DOCTYPE html><html><body style="margin:0;background:#000">
 <canvas id="c" width="${W}" height="${H}"></canvas>
@@ -39,6 +42,7 @@ mod._jlp_init(${W}, ${H});
 window.jlp = {
   run: (l) => str(JSON.stringify(l), (p) => mod.UTF8ToString(mod._jlp_run_layout(p))),
   float: (path, v) => str(path, (p) => mod._jlp_set_value_float(p, v)),
+  int: (path, v) => str(path, (p) => mod._jlp_set_value_int(p, v)),
   nul: (path) => str(path, (p) => mod._jlp_set_value_null(p)),
 };
 window.ready = true;
@@ -69,19 +73,32 @@ const layout = (staleS?: number): object => ({
     {
       id: "s",
       title: "S",
-      widgets: [tile("a", "test.a", 10), tile("b", "test.b", 250)],
+      widgets: [
+        tile("a", "test.a", 10),
+        tile("b", "test.b", 250),
+        {
+          type: "toggle",
+          id: "c",
+          label: "T",
+          bind: "test.c",
+          x: 10,
+          y: 160,
+          w: 220,
+          h: 120,
+        },
+      ],
     },
   ],
 });
 
 // A tile's pixels once two frames in a row agree, so a frame caught
 // mid-draw is not taken for the result.
-async function shot(page: Page, x: number): Promise<string> {
+async function shot(page: Page, x: number, y = 10): Promise<string> {
   let last = "";
   for (let i = 0; i < 20; i++) {
     await page.waitForTimeout(150);
     const now = (
-      await page.screenshot({ clip: { x, y: 10, width: 220, height: 140 } })
+      await page.screenshot({ clip: { x, y, width: 220, height: 120 } })
     ).toString("base64");
     if (now === last) return now;
     last = now;
@@ -133,14 +150,15 @@ try {
     );
     if (err !== "") fail(`layout refused: ${err}`);
   };
-  const set = (path: string, v: number | null): Promise<void> =>
+  const set = (path: string, v: number | null, int = false): Promise<void> =>
     page.evaluate(
-      ([p, x]) => {
+      ([p, x, whole]) => {
         const j = (globalThis as unknown as { jlp: Jlp }).jlp;
         if (x === null) j.nul(p);
+        else if (whole) j.int(p, x);
         else j.float(p, x);
       },
-      [path, v] as const,
+      [path, v, int] as const,
     );
 
   await run(layout());
@@ -158,6 +176,14 @@ try {
   if ((await shot(page, 250)) !== shownB)
     fail("a null for one path changed the tile beside it");
 
+  const off = await shot(page, 10, 160);
+  await set("test.c", 1, true);
+  const on = await shot(page, 10, 160);
+  if (on === off) fail("switching a toggle on did not change it");
+  await set("test.c", null);
+  if ((await shot(page, 10, 160)) !== on)
+    fail("a null changed an on/off tile; it should keep its state");
+
   // a new layout with stale_s 2 s; the subjects keep their values
   await run(layout(2));
   await set("test.b", 7.5);
@@ -167,7 +193,7 @@ try {
   if ((await shot(page, 250)) !== emptyB)
     fail("a value older than stale_s still shows");
   console.log(
-    "renderer check: null and stale_s both bring a tile back to its dash",
+    "renderer check: null and stale_s bring a tile back to its dash, an on/off tile keeps its state",
   );
 } finally {
   await browser.close();
