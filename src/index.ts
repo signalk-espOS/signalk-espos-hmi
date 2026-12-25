@@ -24,6 +24,7 @@ import { buildPlotterManifest } from "./plotter.js";
 import {
   panelScreens,
   pickScreen,
+  sharedNames,
   SCENE_PATH,
   screenPath,
   screensPath,
@@ -284,20 +285,24 @@ export default function (app: ServerAPI): Plugin {
   };
 
   /**
-   * PUTs `value` to a panel's `path` and tells whether the panel took it.
-   * The server may answer PENDING first and the result later, or answer
-   * with an error status instead of failing.
+   * PUTs `value` to a panel's `path` and tells whether the panel took it,
+   * refused it, or did not answer in time (and may still switch). The
+   * server may answer PENDING first and the result later, or answer with
+   * an error status instead of failing.
    */
-  const putPanel = (path: string, value: string): Promise<boolean> =>
+  const putPanel = (
+    path: string,
+    value: string,
+  ): Promise<"took" | "refused" | "silent"> =>
     new Promise((resolveTook) => {
       let settled = false;
-      const settle = (took: boolean): void => {
+      const settle = (r: "took" | "refused" | "silent"): void => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        resolveTook(took);
+        resolveTook(r);
       };
-      const timer = setTimeout(() => settle(false), PANEL_PUT_MS);
+      const timer = setTimeout(() => settle("silent"), PANEL_PUT_MS);
       // The server's replies carry state and statusCode; its typings
       // give the update callback no argument.
       const final = (r: unknown): void => {
@@ -309,7 +314,10 @@ export default function (app: ServerAPI): Plugin {
         settle(
           state === "COMPLETED" &&
             typeof statusCode === "number" &&
-            statusCode < 300,
+            statusCode >= 200 &&
+            statusCode < 300
+            ? "took"
+            : "refused",
         );
       };
       const update = final as () => void;
@@ -317,8 +325,10 @@ export default function (app: ServerAPI): Plugin {
         .putSelfPath(path, value, update)
         .then(final)
         .catch((err: unknown) => {
+          // The server can reject after the PUT went out (its PENDING
+          // update failing), so the panel may still switch.
           app.error(`${path}: ${(err as Error).message}`);
-          settle(false);
+          settle("silent");
         });
     });
 
@@ -326,15 +336,23 @@ export default function (app: ServerAPI): Plugin {
    * Shows screen `id` on every display that has it. Returns the displays
    * that took it and the panels that did not, or what came in between: a
    * restart, a later scene, or a layout change before anything switched.
-   * `changed` marks a layout change while the panels answered.
+   * `changed` marks a layout change while the panels answered, `sent` a
+   * restart after the scene went out. Each entry of `failed` says why.
    */
   const showScene = async (
     id: string,
     began: number,
     seq: number,
   ): Promise<
-    | { shown: number; failed: string[]; changed: boolean }
+    | {
+        shown: number;
+        failed: string[];
+        changed: boolean;
+        // nothing went out, and no layout was left unread
+        nowhere?: boolean;
+      }
     | "restarted"
+    | "sent"
     | "later"
     | "changed"
   > => {
@@ -347,17 +365,36 @@ export default function (app: ServerAPI): Plugin {
         if ((await screenIds(d)).includes(id)) mine.push(d);
       } catch (err) {
         app.error(`scene ${d.id}: ${(err as Error).message}`);
-        unread.push(d.id);
+        unread.push(`${d.id} (layout unreadable)`);
       }
     }
     if (began !== run) return "restarted";
     if (rev !== sceneRev) return "changed";
     const own = new Set(settings.displays.map((d) => d.id));
-    const panels = panelScreens(app.getSelfPath("displays"), own).filter((p) =>
+    const tree = app.getSelfPath("displays");
+    const panels = panelScreens(tree, own).filter((p) =>
       p.screens.includes(id),
     );
+    // A panel named like one of these displays shares its paths; it cannot
+    // be told apart, so the answer names it instead of passing it over.
+    // This plugin's own display of that name is still shown, so the answer
+    // says the panel is the one that may have been passed over.
+    const ours = new Set(mine.map((d) => d.id));
+    const shared: string[] = [];
+    for (const name of sharedNames(tree, own, id, PLUGIN_ID)) {
+      shared.push(
+        ours.has(name)
+          ? `${name} (shown here, but another source writes its screens: a panel with the same name may not have switched)`
+          : `${name} (another source writes its screens, likely a panel with the same name)`,
+      );
+    }
     if (mine.length === 0 && panels.length === 0) {
-      return { shown: 0, failed: unread, changed: false };
+      return {
+        shown: 0,
+        failed: [...unread, ...shared],
+        changed: false,
+        nowhere: unread.length === 0,
+      };
     }
     if (seq < acting) return "later";
     acting = seq;
@@ -365,11 +402,15 @@ export default function (app: ServerAPI): Plugin {
     const took = await Promise.all(
       panels.map((p) => putPanel(screenPath(p.id), id)),
     );
-    if (began !== run) return "restarted";
-    const failed = panels.filter((_p, i) => !took[i]).map((p) => p.id);
+    if (began !== run) return "sent";
+    const failed = panels.flatMap((p, i) =>
+      took[i] === "took"
+        ? []
+        : [`${p.id} (${took[i] === "silent" ? "no answer yet" : "refused"})`],
+    );
     return {
-      shown: mine.length + panels.length - failed.length,
-      failed: [...unread, ...failed],
+      shown: mine.length + took.filter((t) => t === "took").length,
+      failed: [...unread, ...shared, ...failed],
       // The displays stay switched, but the layout they were picked from
       // is gone, so the scene does not count as shown.
       changed: rev !== sceneRev,
@@ -391,6 +432,15 @@ export default function (app: ServerAPI): Plugin {
         const seq = ++scenes;
         showScene(value, began, seq)
           .then((r) => {
+            if (r === "sent") {
+              cb(
+                done(
+                  503,
+                  "the plugin restarted after the scene went out; check the panels",
+                ),
+              );
+              return;
+            }
             if (r === "restarted" || began !== run) {
               cb(done(503, "the plugin restarted"));
               return;
@@ -416,8 +466,16 @@ export default function (app: ServerAPI): Plugin {
               );
               return;
             }
-            if (shown === 0 && failed.length === 0) {
-              cb(done(400, `no display has screen ${JSON.stringify(value)}`));
+            // Sent nowhere: a screen only another source lists is still
+            // one this plugin has no display for.
+            if (shown === 0 && (failed.length === 0 || r.nowhere === true)) {
+              const why = failed.length ? `; ${failed.join(", ")}` : "";
+              cb(
+                done(
+                  400,
+                  `no display has screen ${JSON.stringify(value)}${why}`,
+                ),
+              );
               return;
             }
             if (shown === 0) {

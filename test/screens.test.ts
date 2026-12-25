@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { panelScreens, pickScreen } from "../src/screens.js";
+import { panelScreens, pickScreen, sharedNames } from "../src/screens.js";
 
 describe("pickScreen", () => {
   const ids = ["nav", "engine", "anchor"];
@@ -49,5 +49,58 @@ describe("panelScreens", () => {
 
   it("copes with no displays", () => {
     expect(panelScreens(undefined, new Set())).toEqual([]);
+  });
+});
+
+describe("sharedNames", () => {
+  it("names a display whose screens another source writes too", () => {
+    const tree = {
+      helm: {
+        screens: {
+          value: ["nav"],
+          values: {
+            "signalk-espos-hmi": { value: ["nav"] },
+            "ws.helm": { value: ["nav", "anchor"] },
+          },
+        },
+      },
+      salon: { screens: { value: ["nav", "anchor"] } },
+    };
+    const own = new Set(["helm", "salon"]);
+    const self = "signalk-espos-hmi";
+    expect(sharedNames(tree, own, "anchor", self)).toEqual(["helm"]);
+    expect(sharedNames(tree, own, "nav", self)).toEqual(["helm"]);
+    expect(sharedNames(tree, own, "engine", self)).toEqual([]);
+    expect(sharedNames(undefined, own, "nav", self)).toEqual([]);
+  });
+
+  it("goes by the panel's list, not this plugin's", () => {
+    const tree = {
+      helm: {
+        screens: {
+          values: {
+            "signalk-espos-hmi": { value: ["anchor"] },
+            "ws.helm": { value: ["nav"] },
+          },
+        },
+      },
+    };
+    const own = new Set(["helm"]);
+    const self = "signalk-espos-hmi";
+    expect(sharedNames(tree, own, "anchor", self)).toEqual([]);
+    expect(sharedNames(tree, own, "nav", self)).toEqual(["helm"]);
+  });
+
+  it("names a display only a panel writes", () => {
+    const own = new Set(["helm"]);
+    const self = "signalk-espos-hmi";
+    const panel = {
+      helm: { screens: { value: ["nav"], $source: "ws.helm" } },
+    };
+    const mine = {
+      helm: { screens: { value: ["nav"], $source: self } },
+    };
+    expect(sharedNames(panel, own, "nav", self)).toEqual(["helm"]);
+    expect(sharedNames(mine, own, "nav", self)).toEqual([]);
   });
 });
