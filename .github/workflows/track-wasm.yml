@@ -56,6 +56,20 @@ jobs:
       APP_CONFIGURED: >-
         ${{ vars.RELEASE_APP_CLIENT_ID != '' && secrets.RELEASE_APP_PRIVATE_KEY != '' }}
     steps:
+      # The steps that run are the ones of the branch a manual run was
+      # started from; an older branch lacks the bundle check below and could
+      # close a usable pin pull request for one CI then refuses.
+      - name: Run only from the default branch
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REF: ${{ github.ref }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$REF" != "refs/heads/$DEFAULT" ]; then
+            echo "::error::start this workflow from $DEFAULT, not $REF"
+            exit 1
+          fi
+
       # The default branch, which the pull request targets, whatever branch a
       # manual run was started from.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
