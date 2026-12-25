@@ -95,6 +95,9 @@ describe("plugin", () => {
   let panelLater = false;
   // Set, a panel's later answer waits until the test calls it.
   let panelHeld: Array<() => void> | null = null;
+  // Answers for one panel's path, ahead of panelAnswer.
+  let panelAnswerFor: Record<string, ActionResult> = {};
+  let panelReject = new Set<string>();
 
   /** A PUT as the server makes it, answered at once or later. */
   const put = (path: string, value: unknown): Promise<ActionResult> =>
@@ -123,6 +126,8 @@ describe("plugin", () => {
     panelAnswer = { state: "COMPLETED", statusCode: 200 };
     panelLater = false;
     panelHeld = null;
+    panelAnswerFor = {};
+    panelReject = new Set();
     saved = undefined;
     providers = [];
     const app = {
@@ -147,8 +152,13 @@ describe("plugin", () => {
         update: (r: ActionResult) => void,
       ) => {
         panelPuts.push([path, value]);
-        if (!panelLater) return Promise.resolve(panelAnswer);
-        const answer = panelAnswer;
+        if (panelReject.has(path)) {
+          return Promise.reject(new Error("socket closed"));
+        }
+        if (!panelLater) {
+          return Promise.resolve(panelAnswerFor[path] ?? panelAnswer);
+        }
+        const answer = panelAnswerFor[path] ?? panelAnswer;
         if (panelHeld) panelHeld.push(() => update(answer));
         else setTimeout(() => update(answer), 5);
         return Promise.resolve({ state: "PENDING" });
@@ -585,6 +595,45 @@ describe("plugin", () => {
     expect(JSON.stringify(published.at(-1))).toContain('"anchor"');
   });
 
+  it("sends nothing for a screen only a same-name panel lists", async () => {
+    panels = {
+      helm: {
+        screens: {
+          values: { "espos-helm": { value: ["anchor"] } },
+        },
+      },
+    };
+    const r = await put("displays.scene", "anchor");
+    expect(r.statusCode).toBe(400);
+    expect(r.message).toContain("helm (another source writes its screens");
+    expect(panelPuts).toEqual([]);
+  });
+
+  it("says a same-name panel may not have switched", async () => {
+    await call(
+      "admin POST /displays/:id/layout",
+      req(
+        { id: "helm" },
+        {
+          schema: 1,
+          name: "Anchor",
+          screens: [{ id: "anchor", widgets: [] }],
+        },
+      ),
+    );
+    panels = {
+      helm: {
+        screens: {
+          values: { "espos-helm": { value: ["anchor"] } },
+        },
+      },
+    };
+    const r = await put("displays.scene", "anchor");
+    expect(r.message).toContain(
+      "helm (shown here, but another source writes its screens: a panel with the same name may not have switched)",
+    );
+  });
+
   it("waits for a panel's answer and reports one that refuses", async () => {
     panels = { "espos-cockpit-1a2b": { screens: { value: ["anchor"] } } };
     panelLater = true;
@@ -628,7 +677,16 @@ describe("plugin", () => {
   });
 
   it("answers 409 when a layout changes while a panel answers", async () => {
-    panels = { "espos-cockpit-1a2b": { screens: { value: ["anchor"] } } };
+    panels = {
+      "espos-cockpit-1a2b": { screens: { value: ["anchor"] } },
+      "espos-cockpit-3c4d": { screens: { value: ["anchor"] } },
+    };
+    panelAnswerFor = {
+      "displays.espos-cockpit-3c4d.screen": {
+        state: "COMPLETED",
+        statusCode: 405,
+      },
+    };
     panelLater = true;
     const held: Array<() => void> = [];
     panelHeld = held;
@@ -647,6 +705,49 @@ describe("plugin", () => {
     const r = await scene;
     expect(r).toMatchObject({ statusCode: 409 });
     expect(r.message).toContain("shown on 1");
+    expect(r.message).toContain("not on espos-cockpit-3c4d (refused)");
+  });
+
+  it("counts a rejected panel PUT as no answer yet", async () => {
+    panels = {
+      "espos-cockpit-1a2b": { screens: { value: ["anchor"] } },
+      "espos-cockpit-3c4d": { screens: { value: ["anchor"] } },
+    };
+    panelReject = new Set(["displays.espos-cockpit-3c4d.screen"]);
+    const r = await put("displays.scene", "anchor");
+    expect(r).toMatchObject({ statusCode: 200 });
+    expect(r.message).toBe("not shown on espos-cockpit-3c4d (no answer yet)");
+  });
+
+  it("counts a completed answer below 200 as refused", async () => {
+    panels = {
+      "espos-cockpit-1a2b": { screens: { value: ["anchor"] } },
+      "espos-cockpit-3c4d": { screens: { value: ["anchor"] } },
+    };
+    panelAnswerFor = {
+      "displays.espos-cockpit-3c4d.screen": {
+        state: "COMPLETED",
+        statusCode: 102,
+      },
+    };
+    const r = await put("displays.scene", "anchor");
+    expect(r).toMatchObject({ statusCode: 200 });
+    expect(r.message).toBe("not shown on espos-cockpit-3c4d (refused)");
+  });
+
+  it("says when a restart came after the scene went out", async () => {
+    panels = { "espos-cockpit-1a2b": { screens: { value: ["anchor"] } } };
+    panelLater = true;
+    const held: Array<() => void> = [];
+    panelHeld = held;
+    const scene = put("displays.scene", "anchor");
+    while (held.length === 0) await new Promise((r) => setTimeout(r, 1));
+    await plugin.stop();
+    await plugin.start({}, () => undefined);
+    for (const answer of held) answer();
+    const r = await scene;
+    expect(r).toMatchObject({ statusCode: 503 });
+    expect(r.message).toContain("after the scene went out");
   });
 
   it("publishes an earlier scene when a later one failed everywhere", async () => {

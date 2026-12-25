@@ -45,14 +45,29 @@ there, so a rule, a button or a voice command can change the screen.
 A PUT to `displays.scene` with a screen id shows that screen on every
 display that has one of that id: this plugin's displays and the espOS
 panels that list it, so a scene such as `anchor` turns the whole helm at
-once. It answers 400 when no display has the screen, 502 when none took
+once. It answers 400 when no display has the screen (only a same-name
+panel listing it still counts as none, and is named), 502 when none took
 it, and 409 when a later scene or a new layout came first; a
 display whose layout cannot be read is named in the answer and the rest
 still turn. Once a scene has turned its displays, a later scene no longer
 makes it fail: it answers 200, and `displays.scene` names the later one.
 A new layout while the panels answer still gives 409, whose message says
 how many displays turned and which did not. A scene that no display has
-overtakes nothing. "Took it" means the open pages were told and the panels
+overtakes nothing; one that went out to a display or panel does, even if
+every panel then refuses it. Each display left out is named with the
+reason: its layout could not be read, the panel refused, the panel gave
+no answer within ten seconds or the server lost the request on its way
+(it may still switch), or another source
+writes the display's screens, most likely a panel whose hostname is the
+same as one of this plugin's displays; when this plugin's display of
+that name lists the screen too, it is shown, and the answer says the
+panel may not have switched. A display keeps its id when its name
+changes, so change the panel's hostname in its espOS settings instead.
+A restart of the plugin while the scene is on its way answers 503 and
+names no display: before the scene went out the message says only that
+the plugin restarted, and after it went out it says that it went out, so
+check the panels. Each panel applies the screens in the order it gets them; a
+panel that answers late to one scene may still show it after a newer one. "Took it" means the open pages were told and the panels
 answered; a page with an older renderer may stay where it was. A tap on a tab and a
 page's `?screen=` are not reported back, so `screen` says what was chosen
 over Signal K, or the layout's first screen after a push, and `"next"` and
