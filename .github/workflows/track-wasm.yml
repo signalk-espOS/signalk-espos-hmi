@@ -110,21 +110,24 @@ jobs:
             echo "branch=$branch"
           } >> "$GITHUB_OUTPUT"
 
-      # A release whose bundle is missing, or cannot clear a reading (which
-      # copy-wasm.sh refuses to stage), would turn the pull request red for a
-      # reason that is not this repository's, after an older usable pin pull
-      # request was closed for it. Stop before either.
+      # A release whose bundle is missing, or that copy-wasm.sh refuses to
+      # stage (no null setter or no stale_s), would turn the pull request red
+      # for a reason that is not this repository's, after an older usable pin
+      # pull request was closed for it. Stop before either. No pin pull
+      # request was open when this check came in, so none predates it.
       - name: Check the bundle is there
         if: steps.target.outputs.bump == 'true'
         env:
           SHA: ${{ steps.target.outputs.sha }}
         run: |
           base="https://raw.githubusercontent.com/$WASM_REPO/$SHA/public"
-          curl -fsSI --connect-timeout 10 --max-time 60 "$base/jlp_wasm.wasm" > /dev/null
-          # into a file: grep -q stopping early would fail curl under pipefail
-          curl -fsSL --connect-timeout 10 --max-time 120 "$base/jlp_wasm.js" -o "$RUNNER_TEMP/jlp_wasm.js"
-          if ! grep -q '_jlp_set_value_null' "$RUNNER_TEMP/jlp_wasm.js"; then
-            echo "::error::the renderer at $SHA cannot clear a reading (no _jlp_set_value_null); no pin pull request"
+          # into files: grep -q stopping early would fail curl under pipefail
+          for f in jlp_wasm.js jlp_wasm.wasm; do
+            curl -fsSL --connect-timeout 10 --max-time 120 "$base/$f" -o "$RUNNER_TEMP/$f"
+          done
+          if ! grep -q '_jlp_set_value_null' "$RUNNER_TEMP/jlp_wasm.js" \
+            || ! grep -aq 'stale_s' "$RUNNER_TEMP/jlp_wasm.wasm"; then
+            echo "::error::the renderer at $SHA cannot clear a reading or reads no stale_s, which copy-wasm.sh requires; no pin pull request"
             exit 1
           fi
 

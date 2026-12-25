@@ -18,8 +18,8 @@
 # renderer, so every other build goes on and the page reports it missing.
 #
 # No build ships a renderer that cannot clear a reading (no
-# _jlp_set_value_null): a lost server would leave the last values on screen
-# as if they were live. Such a local bundle is passed over for the pinned
+# _jlp_set_value_null) or reads no layout stale_s: a lost server or a quiet
+# sensor would leave the last values on screen as if they were live. Such a local bundle is passed over for the pinned
 # one, and one left staged from before is removed.
 
 set -euo pipefail
@@ -35,16 +35,18 @@ required() { [[ "${flag}" =~ ^(1|true|yes|on)$ ]]; }
 
 mkdir -p "${DEST}"
 
-clears() { grep -q '_jlp_set_value_null' "$1"; }
+# usable <js> <wasm>: the null setter, and the layout's stale_s, which
+# /hello advertises, read by the player inside the wasm.
+usable() { grep -q '_jlp_set_value_null' "$1" && grep -aq 'stale_s' "$2"; }
 
 # A release takes the pinned bundle only, never a local working tree.
 if ! required && [[ -f "${SRC}/jlp_wasm.js" && -f "${SRC}/jlp_wasm.wasm" ]]; then
-  if clears "${SRC}/jlp_wasm.js"; then
+  if usable "${SRC}/jlp_wasm.js" "${SRC}/jlp_wasm.wasm"; then
     cp -f "${SRC}/jlp_wasm.js" "${SRC}/jlp_wasm.wasm" "${DEST}/"
     echo "[copy-wasm] copied the renderer from ${SRC}"
     exit 0
   fi
-  echo "[copy-wasm] ${SRC} holds a renderer that cannot clear a reading; taking the pinned one" >&2
+  echo "[copy-wasm] ${SRC} holds a renderer without the null setter or stale_s; taking the pinned one" >&2
 fi
 
 # Both files land beside the target and move into place together, so a
@@ -53,13 +55,13 @@ fetch() {
   curl -fsSL --connect-timeout 10 --max-time 120 "${RAW_BASE}/$1" -o "${DEST}/$1.part"
 }
 if fetch jlp_wasm.js && fetch jlp_wasm.wasm; then
-  if clears "${DEST}/jlp_wasm.js.part"; then
+  if usable "${DEST}/jlp_wasm.js.part" "${DEST}/jlp_wasm.wasm.part"; then
     mv -f "${DEST}/jlp_wasm.js.part" "${DEST}/jlp_wasm.js"
     mv -f "${DEST}/jlp_wasm.wasm.part" "${DEST}/jlp_wasm.wasm"
     echo "[copy-wasm] fetched the renderer at ${JLP_WASM_REF}"
     exit 0
   fi
-  echo "[copy-wasm] the renderer at ${JLP_WASM_REF} cannot clear a reading" >&2
+  echo "[copy-wasm] the renderer at ${JLP_WASM_REF} has no null setter or no stale_s" >&2
 fi
 rm -f "${DEST}/jlp_wasm.js.part" "${DEST}/jlp_wasm.wasm.part"
 
@@ -68,11 +70,11 @@ if required; then
   exit 1
 fi
 if [[ -f "${DEST}/jlp_wasm.js" && -f "${DEST}/jlp_wasm.wasm" ]]; then
-  if clears "${DEST}/jlp_wasm.js"; then
+  if usable "${DEST}/jlp_wasm.js" "${DEST}/jlp_wasm.wasm"; then
     echo "[copy-wasm] fetch failed; keeping the renderer already staged" >&2
     exit 0
   fi
-  echo "[copy-wasm] removing a staged renderer that cannot clear a reading" >&2
+  echo "[copy-wasm] removing a staged renderer without the null setter or stale_s" >&2
 fi
 rm -f "${DEST}/jlp_wasm.js" "${DEST}/jlp_wasm.wasm"
 echo "[copy-wasm] no renderer: the display page will say so" >&2
