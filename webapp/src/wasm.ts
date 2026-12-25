@@ -190,7 +190,9 @@ export class Renderer {
   }
 
   /** Whether a reading can go back to a dash; an older renderer keeps
-   *  the last value on screen. */
+   *  the last value on screen. A whole-number binding (toggle, lamp,
+   *  autopilot engaged) keeps its last state in any renderer, as 0
+   *  would read as off. */
   get canClear(): boolean {
     return typeof this.mod._jlp_set_value_null === "function";
   }

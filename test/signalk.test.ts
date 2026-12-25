@@ -128,4 +128,17 @@ describe("SkClient", () => {
       "navigation.attitude#roll",
     ]);
   });
+
+  it("clears a field the server sets to null, and only that one", () => {
+    FakeSocket.last?.deliver([
+      {
+        path: "navigation.attitude",
+        value: { roll: null, pitch: 0.2, yaw: null },
+      },
+    ]);
+    expect(seen).toEqual([
+      ["navigation.attitude#pitch", 0.2],
+      ["navigation.attitude#roll", null],
+    ]);
+  });
 });

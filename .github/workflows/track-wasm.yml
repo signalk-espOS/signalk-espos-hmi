@@ -129,6 +129,10 @@ jobs:
       # for a reason that is not this repository's, after an older usable pin
       # pull request was closed for it. Stop before either. No pin pull
       # request was open when this check came in, so none predates it.
+      # A latest release that fails here turns the daily run red instead of
+      # falling back to an older release: the renderer dropped what this
+      # repository needs, which is fixed there; a run with a tag given by
+      # hand can still move the pin to an older release that has both.
       - name: Check the bundle is there
         if: steps.target.outputs.bump == 'true'
         env:

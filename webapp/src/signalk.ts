@@ -252,6 +252,18 @@ export class SkClient {
           for (const [key, n] of fieldValues(v.path, v.value)) {
             this.value(key, n);
           }
+          // a field that was a number and now is null (or no number) is
+          // gone too, e.g. roll: null in navigation.attitude
+          if (typeof v.value === "object" && !Array.isArray(v.value)) {
+            for (const [field, m] of Object.entries(
+              v.value as Record<string, unknown>,
+            )) {
+              const key = `${v.path}#${field}`;
+              if (typeof m !== "number" && this.delivered.has(key)) {
+                this.value(key, null);
+              }
+            }
+          }
         }
       }
     }

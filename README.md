@@ -34,6 +34,12 @@ Add `screen=<id>` to the address to open on one of the layout's screens
 second monitor that starts on the tanks. A new layout opens on that screen
 again.
 
+A reading the server stops sending shows a dash: when the page has been
+cut off from the server for 10 s, when the server sends null for it, and
+after a layout's `stale_s` without a new value. On/off tiles (a toggle,
+a lamp, an autopilot's engaged state) keep their last state instead, as
+the panel does, since a cleared one would read as off.
+
 ### Screens and scenes over Signal K
 
 Each display publishes its screen ids at `displays.<id>.screens` and the
