@@ -314,6 +314,7 @@ export default function (app: ServerAPI): Plugin {
         settle(
           state === "COMPLETED" &&
             typeof statusCode === "number" &&
+            statusCode >= 200 &&
             statusCode < 300
             ? "took"
             : "refused",
@@ -324,8 +325,10 @@ export default function (app: ServerAPI): Plugin {
         .putSelfPath(path, value, update)
         .then(final)
         .catch((err: unknown) => {
+          // The server can reject after the PUT went out (its PENDING
+          // update failing), so the panel may still switch.
           app.error(`${path}: ${(err as Error).message}`);
-          settle("refused");
+          settle("silent");
         });
     });
 

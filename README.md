@@ -56,7 +56,8 @@ how many displays turned and which did not. A scene that no display has
 overtakes nothing; one that went out to a display or panel does, even if
 every panel then refuses it. Each display left out is named with the
 reason: its layout could not be read, the panel refused, the panel gave
-no answer within ten seconds (it may still switch), or another source
+no answer within ten seconds or the server lost the request on its way
+(it may still switch), or another source
 writes the display's screens, most likely a panel whose hostname is the
 same as one of this plugin's displays; when this plugin's display of
 that name lists the screen too, it is shown, and the answer says the

@@ -97,6 +97,7 @@ describe("plugin", () => {
   let panelHeld: Array<() => void> | null = null;
   // Answers for one panel's path, ahead of panelAnswer.
   let panelAnswerFor: Record<string, ActionResult> = {};
+  let panelReject = new Set<string>();
 
   /** A PUT as the server makes it, answered at once or later. */
   const put = (path: string, value: unknown): Promise<ActionResult> =>
@@ -126,6 +127,7 @@ describe("plugin", () => {
     panelLater = false;
     panelHeld = null;
     panelAnswerFor = {};
+    panelReject = new Set();
     saved = undefined;
     providers = [];
     const app = {
@@ -150,6 +152,9 @@ describe("plugin", () => {
         update: (r: ActionResult) => void,
       ) => {
         panelPuts.push([path, value]);
+        if (panelReject.has(path)) {
+          return Promise.reject(new Error("socket closed"));
+        }
         if (!panelLater) {
           return Promise.resolve(panelAnswerFor[path] ?? panelAnswer);
         }
@@ -701,6 +706,33 @@ describe("plugin", () => {
     expect(r).toMatchObject({ statusCode: 409 });
     expect(r.message).toContain("shown on 1");
     expect(r.message).toContain("not on espos-cockpit-3c4d (refused)");
+  });
+
+  it("counts a rejected panel PUT as no answer yet", async () => {
+    panels = {
+      "espos-cockpit-1a2b": { screens: { value: ["anchor"] } },
+      "espos-cockpit-3c4d": { screens: { value: ["anchor"] } },
+    };
+    panelReject = new Set(["displays.espos-cockpit-3c4d.screen"]);
+    const r = await put("displays.scene", "anchor");
+    expect(r).toMatchObject({ statusCode: 200 });
+    expect(r.message).toBe("not shown on espos-cockpit-3c4d (no answer yet)");
+  });
+
+  it("counts a completed answer below 200 as refused", async () => {
+    panels = {
+      "espos-cockpit-1a2b": { screens: { value: ["anchor"] } },
+      "espos-cockpit-3c4d": { screens: { value: ["anchor"] } },
+    };
+    panelAnswerFor = {
+      "displays.espos-cockpit-3c4d.screen": {
+        state: "COMPLETED",
+        statusCode: 102,
+      },
+    };
+    const r = await put("displays.scene", "anchor");
+    expect(r).toMatchObject({ statusCode: 200 });
+    expect(r.message).toBe("not shown on espos-cockpit-3c4d (refused)");
   });
 
   it("says when a restart came after the scene went out", async () => {
