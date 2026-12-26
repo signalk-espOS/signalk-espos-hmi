@@ -17,8 +17,8 @@
 # its checks.
 #
 # The branch is chore/track-wasm-<version> and belongs to this workflow: it is
-# overwritten when it is left over from a pull request that was closed, and
-# an older open pin pull request is closed when a newer release arrives.
+# overwritten when it is left over from a pull request that was closed. An
+# older open pin pull request is named in the run, for a maintainer to close.
 name: track wasm
 
 on:
@@ -45,17 +45,35 @@ env:
   PIN_FILE: scripts/copy-wasm.sh
 
 jobs:
-  bump:
+  # Works out the release to pin, with read access only.
+  target:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
-      contents: write
-      pull-requests: write
-    env:
-      # A flag, because a step's `if` cannot read secrets.
-      APP_CONFIGURED: >-
-        ${{ vars.RELEASE_APP_CLIENT_ID != '' && secrets.RELEASE_APP_PRIVATE_KEY != '' }}
+      contents: read
+      pull-requests: read
+    outputs:
+      bump: ${{ steps.target.outputs.bump }}
+      tag: ${{ steps.target.outputs.tag }}
+      sha: ${{ steps.target.outputs.sha }}
+      current: ${{ steps.target.outputs.current }}
+      branch: ${{ steps.target.outputs.branch }}
+      base: ${{ steps.target.outputs.base }}
     steps:
+      # The steps that run are the ones of the branch a manual run was
+      # started from; an older branch lacks the bundle check below and could
+      # open a pin pull request CI then refuses, or close a usable one.
+      - name: Run only from the default branch
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REF: ${{ github.ref }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$REF" != "refs/heads/$DEFAULT" ]; then
+            echo "::error::start this workflow from $DEFAULT, not $REF"
+            exit 1
+          fi
+
       # The default branch, which the pull request targets, whatever branch a
       # manual run was started from.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,23 +126,91 @@ jobs:
             echo "sha=$sha"
             echo "current=$current"
             echo "branch=$branch"
+            # the commit whose pin was read, so the later jobs check and
+            # change that one, not a newer one the branch moved to
+            echo "base=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
 
-      # A release whose bundle is missing would turn the pull request red for
-      # a reason that is not this repository's.
+  # Runs the new bundle with read access only, so nothing it or its test
+  # does can write to this repository; the pull request job opens one only
+  # for the commit checked here.
+  check:
+    needs: target
+    if: needs.target.outputs.bump == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.target.outputs.base }}
+          persist-credentials: false
+
+      # A release whose bundle is missing, or that copy-wasm.sh refuses to
+      # stage (no null setter or no stale_s), would turn the pull request red
+      # for a reason that is not this repository's. Stop before that.
+      # A latest release that fails here turns the daily run red instead of
+      # falling back to an older release: the renderer dropped what this
+      # repository needs, which is fixed there; a run with a tag given by
+      # hand can still move the pin to an older release that has both.
       - name: Check the bundle is there
-        if: steps.target.outputs.bump == 'true'
         env:
-          SHA: ${{ steps.target.outputs.sha }}
+          SHA: ${{ needs.target.outputs.sha }}
         run: |
+          base="https://raw.githubusercontent.com/$WASM_REPO/$SHA/public"
+          # into files: grep -q stopping early would fail curl under pipefail
           for f in jlp_wasm.js jlp_wasm.wasm; do
-            curl -fsSI --connect-timeout 10 --max-time 60 \
-              "https://raw.githubusercontent.com/$WASM_REPO/$SHA/public/$f" > /dev/null
+            curl -fsSL --connect-timeout 10 --max-time 120 "$base/$f" -o "$RUNNER_TEMP/$f"
           done
+          if ! grep -q '_jlp_set_value_null' "$RUNNER_TEMP/jlp_wasm.js" \
+            || ! grep -aq 'stale_s' "$RUNNER_TEMP/jlp_wasm.wasm"; then
+            echo "::error::the renderer at $SHA cannot clear a reading or reads no stale_s, which copy-wasm.sh requires; no pin pull request"
+            exit 1
+          fi
+
+      # The markers say what the bundle offers, not that it works: run it as
+      # CI would (test/renderer.ts) before a pull request is opened.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Check the bundle in a browser
+        env:
+          JLP_WASM_REF: ${{ needs.target.outputs.sha }}
+          REQUIRE_WASM: "1"
+        run: |
+          npm ci --ignore-scripts
+          bash scripts/copy-wasm.sh
+          npx playwright install --with-deps chromium
+          if ! npm run test:renderer; then
+            echo "::error::the renderer at $JLP_WASM_REF fails the browser check; no pin pull request"
+            exit 1
+          fi
+
+  bump:
+    needs: [target, check]
+    # also when nothing is to be opened or the check failed, so a pin pull
+    # request left over from an earlier run is still named
+    if: ${{ !cancelled() && needs.target.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: read
+    env:
+      # A flag, because a step's `if` cannot read secrets.
+      APP_CONFIGURED: >-
+        ${{ vars.RELEASE_APP_CLIENT_ID != '' && secrets.RELEASE_APP_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.target.outputs.base }}
+          persist-credentials: false
 
       - name: Get the App token
         id: app-token
-        if: steps.target.outputs.bump == 'true' && env.APP_CONFIGURED == 'true'
+        if: env.APP_CONFIGURED == 'true'
         continue-on-error: true
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
@@ -134,13 +220,14 @@ jobs:
           permission-pull-requests: write
 
       - name: Open the pull request
-        if: steps.target.outputs.bump == 'true'
+        id: open
+        if: needs.target.outputs.bump == 'true' && needs.check.result == 'success'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
-          TAG: ${{ steps.target.outputs.tag }}
-          SHA: ${{ steps.target.outputs.sha }}
-          CURRENT: ${{ steps.target.outputs.current }}
-          BRANCH: ${{ steps.target.outputs.branch }}
+          TAG: ${{ needs.target.outputs.tag }}
+          SHA: ${{ needs.target.outputs.sha }}
+          CURRENT: ${{ needs.target.outputs.current }}
+          BRANCH: ${{ needs.target.outputs.branch }}
           BASE: ${{ github.event.repository.default_branch }}
           HAVE_APP: ${{ steps.app-token.outputs.token != '' }}
         run: |
@@ -166,22 +253,19 @@ jobs:
             --title "build(deps): bump the renderer to wasm ${TAG#v}" --body-file body.md)
           echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
 
-      # Two pin pull requests edit the same line; keep only the newest open
-      # one. Also on a run that opened nothing or failed later, so an older
-      # one left over from an earlier run goes too.
-      - name: Close superseded pin pull requests
-        if: ${{ !cancelled() && steps.target.outcome == 'success' }}
+      # Two pin pull requests edit the same line. Older ones are only
+      # named, never closed: which one still works on the default branch is
+      # for a maintainer to see from their checks, not for a run that tested
+      # an earlier base. Also on a run that opened nothing or failed later.
+      - name: Name superseded pin pull requests
+        if: ${{ !cancelled() }}
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh pr list --state open --limit 500 --json number,headRefName,isCrossRepository \
             | jq -c '[.[] | select(.isCrossRepository | not) | select(.headRefName | startswith("chore/track-wasm-"))
                       | {number, v: (.headRefName | ltrimstr("chore/track-wasm-"))}]' > pins.json
           [ "$(jq length pins.json)" -gt 1 ] || exit 0
           newest=$(jq -r '.[].v' pins.json | sort -V | tail -n1)
-          keep=$(jq -r --arg v "$newest" '.[] | select(.v == $v) | .number' pins.json | head -n1)
-          jq -r --arg v "$newest" '.[] | select(.v != $v) | .number' pins.json \
-            | while read -r old; do
-                gh pr close "$old" --delete-branch --comment "Superseded by #$keep." \
-                  || echo "::warning::could not close the older pin pull request #$old"
-              done
+          older=$(jq -r --arg v "$newest" '[.[] | select(.v != $v) | "#\(.number)"] | join(", ")' pins.json)
+          echo "::notice::older pin pull requests still open: $older; close them once the newest one passes its checks"

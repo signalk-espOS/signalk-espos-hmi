@@ -12,8 +12,11 @@
 # the workflow's own token never starts another workflow, so a tag trigger
 # would never fire, and because npm's trusted publisher names the workflow
 # that runs `npm publish`. It is called publish.yml like in every other
-# plugin repo. To recover a failed publish, re-run its failed jobs, or run
-# this workflow by hand with the release tag once the fix is on main.
+# plugin repo. To recover a publish that failed on something passing (a
+# network error, an npm outage), re-run its failed jobs or run this workflow
+# by hand with the release tag. Either builds the tag's own commit, so a fix
+# on main never reaches it: when that commit itself fails, such as a pinned
+# renderer that fails the browser check, fix main and cut the next release.
 #
 # The tag version must equal package.json's version, and a failure anywhere
 # stops the chain, so npm never gets a version that is not a release.
@@ -219,7 +222,7 @@ jobs:
       id-token: write # OIDC trusted publishing
       contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     # npm publish builds through prepublishOnly; a release must carry the
     # renderer, so copy-wasm.sh fails rather than ship without it.
     env:
@@ -240,6 +243,19 @@ jobs:
       - run: npm install -g npm@^11
 
       - run: npm ci
+
+      # The bundle this release ships must clear a lost reading and apply
+      # stale_s in a browser, not just carry the names copy-wasm.sh checks.
+      # A release from before the check (a manual re-run) has nothing to run.
+      - name: Check the renderer in a browser
+        run: |
+          if ! node -e 'process.exit(require("./package.json").scripts?.["test:renderer"] ? 0 : 1)'; then
+            echo "::notice::this release has no browser check of its renderer"
+            exit 0
+          fi
+          bash scripts/copy-wasm.sh
+          npx playwright install --with-deps chromium
+          npm run test:renderer
 
       - name: Publish to npm
         env:

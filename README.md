@@ -34,6 +34,21 @@ Add `screen=<id>` to the address to open on one of the layout's screens
 second monitor that starts on the tanks. A new layout opens on that screen
 again.
 
+A reading the server stops sending shows a dash: when the page's
+connection to the server has been closed for 10 s, when the server sends
+null for it, when the server has not sent it again 5 s after a
+reconnect (it lost the reading in a restart), and after a layout's
+`stale_s` without a new value. A connection that goes silent without
+closing counts as closed once 10 s pass without a message and the server
+then does not send its discovery document (`/signalk`) within 5 s; a
+proxy's error page does not count. So readings from a server out of reach
+turn to dashes 20 to 25 s after the last message when that check fails;
+one that passes starts another 10 s wait, so a server lost just after it
+takes longer. A stream that stalls on
+a server that still answers is caught only by `stale_s`. On/off tiles (a toggle,
+a lamp, an autopilot's engaged state) keep their last state instead, as
+the panel does, since a cleared one would read as off.
+
 ### Screens and scenes over Signal K
 
 Each display publishes its screen ids at `displays.<id>.screens` and the
@@ -90,7 +105,10 @@ press and hold an empty corner and pick **HMI tile** in the size that
 fits; press and hold the tile to choose the display and the screen. The
 tile shows only that screen's widgets, cut to their own size, so a screen
 made for the chart with one to four widgets fits best. Values come
-through the chartplotter's own Signal K connection. A tile shows values
+through the chartplotter's own Signal K connection, so the dashes for a
+server out of reach described above do not apply to a tile: there a
+reading clears when Signal K sends it as null (its fields with it) or
+after the layout's `stale_s`. A tile shows values
 only unless **Switch from the chart** is set, and then it switches as the
 chartplotter's signed-in user.
 
@@ -155,7 +173,27 @@ npm run ci-lint
 `scripts/copy-wasm.sh` stages the renderer from a sibling
 `espos-p4-cockpit-wasm` checkout, or fetches the pinned commit. Keep the
 sibling at or after that commit: an older bundle has no touch and shows
-only the first screen, whatever `?screen=` asks for.
+only the first screen, whatever `?screen=` asks for. A bundle without the
+null setter or without `stale_s` (which `/hello` advertises) is never
+staged, by any build: a local one is passed over for the pinned commit, and
+one left from an earlier build is removed, so the page reports the
+renderer missing rather than showing old readings as live. That check
+reads the bundle's names only, not whether they work; the browser check
+below does that.
+
+`npm run test:renderer` runs the staged renderer in Chromium (Playwright;
+`npx playwright install chromium` once, or `CHROMIUM_PATH` for another
+browser) and checks that a lost reading goes back to a dash, on a null and
+after `stale_s`. CI runs it on the pinned bundle, the pin tracker on a new
+one before it moves the pin, and a release on the bundle it ships. A local
+bundle is staged on its exported names alone: run the check on it before
+you ship a build made with it.
+
+A release whose renderer fails that check is not published to npm, while
+its GitHub release stays. Running the publish again on the same tag
+builds the same commit, so it helps only with a passing check that failed
+for another reason (a network error); for a renderer that fails the
+check, fix the pin on `main` and let the next release ship it.
 
 ## Licence
 

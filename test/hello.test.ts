@@ -17,6 +17,10 @@ describe("buildHello", () => {
     expect(hello.layout_source).toBe("stored");
   });
 
+  it("takes a layout's stale_s", () => {
+    expect(hello.display.stale_s).toBe(true);
+  });
+
   it("ends the firmware string with the version", () => {
     expect(hello.firmware).toMatch(/0\.1\.0$/);
   });
