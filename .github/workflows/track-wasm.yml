@@ -200,6 +200,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      checks: read
     env:
       # A flag, because a step's `if` cannot read secrets.
       APP_CONFIGURED: >-
@@ -222,6 +223,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Open the pull request
+        id: open
         if: needs.target.outputs.bump == 'true' && needs.check.result == 'success'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
@@ -256,19 +258,38 @@ jobs:
 
       # Two pin pull requests edit the same line; keep only the newest open
       # one. Also on a run that opened nothing or failed later, so an older
-      # one left over from an earlier run goes too.
+      # one left over from an earlier run goes too, but only once the one
+      # kept is known to work: opened by this run after its bundle passed
+      # the check, or with every check of its head green. The workflow
+      # token is enough to close them; the App's reaches further.
       - name: Close superseded pin pull requests
+        if: ${{ !cancelled() }}
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          GH_TOKEN: ${{ github.token }}
+          OPENED: ${{ steps.open.outcome == 'success' }}
+          BRANCH: ${{ needs.target.outputs.branch }}
         run: |
-          gh pr list --state open --limit 500 --json number,headRefName,isCrossRepository \
+          gh pr list --state open --limit 500 --json number,headRefName,headRefOid,isCrossRepository \
             | jq -c '[.[] | select(.isCrossRepository | not) | select(.headRefName | startswith("chore/track-wasm-"))
-                      | {number, v: (.headRefName | ltrimstr("chore/track-wasm-"))}]' > pins.json
+                      | {number, sha: .headRefOid, branch: .headRefName, v: (.headRefName | ltrimstr("chore/track-wasm-"))}]' > pins.json
           [ "$(jq length pins.json)" -gt 1 ] || exit 0
           newest=$(jq -r '.[].v' pins.json | sort -V | tail -n1)
-          keep=$(jq -r --arg v "$newest" '.[] | select(.v == $v) | .number' pins.json | head -n1)
+          keep=$(jq -c --arg v "$newest" '[.[] | select(.v == $v)][0]' pins.json)
+          number=$(jq -r .number <<<"$keep")
+          if [ "$OPENED" = true ] && [ "$(jq -r .branch <<<"$keep")" = "$BRANCH" ]; then
+            echo "#$number was opened by this run after its bundle passed the check"
+          else
+            # every check run of its head finished, none failed
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$(jq -r .sha <<<"$keep")/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.name != "CodeRabbit")]')
+            if [ "$(jq length <<<"$runs")" -eq 0 ] \
+              || [ "$(jq '[.[] | select(.status != "completed" or (.conclusion | IN("success","skipped","neutral") | not))] | length' <<<"$runs")" -ne 0 ]; then
+              echo "::notice::#$number has not passed its checks; the older pin pull requests stay open"
+              exit 0
+            fi
+          fi
           jq -r --arg v "$newest" '.[] | select(.v != $v) | .number' pins.json \
             | while read -r old; do
-                gh pr close "$old" --delete-branch --comment "Superseded by #$keep." \
+                gh pr close "$old" --delete-branch --comment "Superseded by #$number." \
                   || echo "::warning::could not close the older pin pull request #$old"
               done

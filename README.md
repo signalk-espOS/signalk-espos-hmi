@@ -36,12 +36,14 @@ again.
 
 A reading the server stops sending shows a dash: when the page's
 connection to the server has been closed for 10 s, when the server sends
-null for it, and after a layout's `stale_s` without a new value. A
-connection that goes silent without closing counts as closed once 10 s
-pass without a message and the server then does not answer over HTTP
-within 5 s, so readings from a server out of reach turn to dashes after
-about 25 s. A stream that stalls on a server that still answers is caught
-only by `stale_s`. On/off tiles (a toggle,
+null for it, when the server has not sent it again 5 s after a
+reconnect (it lost the reading in a restart), and after a layout's
+`stale_s` without a new value. A connection that goes silent without
+closing counts as closed once 10 s pass without a message and the server
+then does not send its discovery document (`/signalk`) within 5 s; a
+proxy's error page does not count. So readings from a server out of reach
+turn to dashes 20 to 25 s after the last message. A stream that stalls on
+a server that still answers is caught only by `stale_s`. On/off tiles (a toggle,
 a lamp, an autopilot's engaged state) keep their last state instead, as
 the panel does, since a cleared one would read as off.
 
@@ -166,12 +168,13 @@ npm run ci-lint
 `scripts/copy-wasm.sh` stages the renderer from a sibling
 `espos-p4-cockpit-wasm` checkout, or fetches the pinned commit. Keep the
 sibling at or after that commit: an older bundle has no touch and shows
-only the first screen, whatever `?screen=` asks for. A bundle that cannot
-show a lost reading as a dash, or reads no layout `stale_s` (which `/hello`
-advertises), is never staged, by any build: a local one
-is passed over for the pinned commit, and one left from an earlier build
-is removed, so the page reports the renderer missing rather than showing
-old readings as live.
+only the first screen, whatever `?screen=` asks for. A bundle without the
+null setter or without `stale_s` (which `/hello` advertises) is never
+staged, by any build: a local one is passed over for the pinned commit, and
+one left from an earlier build is removed, so the page reports the
+renderer missing rather than showing old readings as live. That check
+reads the bundle's names only, not whether they work; the browser check
+below does that.
 
 `npm run test:renderer` runs the staged renderer in Chromium (Playwright;
 `npx playwright install chromium` once, or `CHROMIUM_PATH` for another

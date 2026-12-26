@@ -34,8 +34,8 @@ const API_TIMEOUT_MS = 3000;
 const LOST_MS = 10000;
 // A socket can stay open in the browser after the link is gone, and quiet
 // paths send nothing either: after this long without a message the server
-// is asked over HTTP, and one that sends no answer at all in PROBE_MS
-// counts as lost, as if the socket had closed.
+// is asked for its discovery document over HTTP, and one that does not
+// send it in PROBE_MS counts as lost, as if the socket had closed.
 const QUIET_MS = 10000;
 const PROBE_MS = 5000;
 // After a reconnect the server sends the values it holds at once; a reading
@@ -92,6 +92,7 @@ export class SkClient {
   private readonly delivered = new Set<string>();
   private lostTimer: ReturnType<typeof setTimeout> | null = null;
   private quietTimer: ReturnType<typeof setTimeout> | null = null;
+  private probing: AbortController | null = null;
   // Readings from before a drop that the server has not sent again yet,
   // each with the time it goes. A deadline outlives the connection it was
   // set on, so drops that come before it do not keep a lost reading alive.
@@ -121,6 +122,7 @@ export class SkClient {
     if (this.lostTimer !== null) clearTimeout(this.lostTimer);
     this.lostTimer = null;
     this.endQuiet();
+    this.probing?.abort();
     this.endReplay();
     if (this.retryTimer !== null) clearTimeout(this.retryTimer);
     this.retryTimer = null;
@@ -197,19 +199,26 @@ export class SkClient {
 
   private async probe(ws: WebSocket): Promise<void> {
     const ctl = new AbortController();
+    this.probing = ctl;
     const t = setTimeout(() => ctl.abort(), PROBE_MS);
     let up: boolean;
     try {
-      // any answer, an error status too, shows the server is in reach
-      await fetch("/signalk", { signal: ctl.signal, cache: "no-store" });
-      up = true;
+      // Signal K's own discovery document, not just any answer: a proxy in
+      // between may answer while the server is out of reach
+      const r = await fetch("/signalk", {
+        signal: ctl.signal,
+        cache: "no-store",
+      });
+      const doc = (await r.json()) as { endpoints?: unknown };
+      up = typeof doc.endpoints === "object" && doc.endpoints !== null;
     } catch {
       up = false;
     } finally {
       clearTimeout(t);
+      if (this.probing === ctl) this.probing = null;
     }
     // a message, a close or a stop meanwhile settled it already
-    if (this.ws !== ws || this.quietTimer !== null) return;
+    if (this.closed || this.ws !== ws || this.quietTimer !== null) return;
     if (up) {
       this.armQuiet(ws);
       return;

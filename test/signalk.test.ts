@@ -33,20 +33,26 @@ describe("SkClient", () => {
   let seen: Array<[string, SkScalar]>;
   let client: SkClient;
   let probes: number;
-  let serverUp: boolean;
+  let server: "up" | "gone" | "proxy";
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.stubGlobal("WebSocket", FakeSocket);
     vi.stubGlobal("location", { protocol: "http:", host: "sk.local" });
     probes = 0;
-    serverUp = true;
+    server = "up";
     vi.stubGlobal(
       "fetch",
       vi.fn((_url: string, init?: RequestInit) => {
         probes++;
-        if (serverUp)
-          return Promise.resolve(new Response("busy", { status: 503 }));
+        if (server === "up")
+          return Promise.resolve(
+            new Response('{"endpoints":{"v1":{"version":"2.0.0"}}}'),
+          );
+        if (server === "proxy")
+          return Promise.resolve(
+            new Response("<html>Bad Gateway</html>", { status: 502 }),
+          );
         // a link that is gone: no answer until the probe gives up
         return new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () =>
@@ -137,7 +143,7 @@ describe("SkClient", () => {
     ]);
   });
 
-  it("keeps quiet readings while the server answers, even with an error", async () => {
+  it("keeps quiet readings while the server answers", async () => {
     await vi.advanceTimersByTimeAsync(35000);
     expect(probes).toBeGreaterThanOrEqual(3);
     expect(seen).toEqual([]);
@@ -155,7 +161,7 @@ describe("SkClient", () => {
 
   it("clears the readings when an open socket goes silent", async () => {
     const silent = FakeSocket.last;
-    serverUp = false;
+    server = "gone";
     // 10 s quiet, 5 s unanswered probe: lost; then the 10 s cutoff
     await vi.advanceTimersByTimeAsync(15000);
     expect(seen).toEqual([]);
@@ -164,6 +170,22 @@ describe("SkClient", () => {
     expect(FakeSocket.last).not.toBe(silent);
     expect(seen).toContainEqual(["navigation.speedOverGround", null]);
     expect(seen.every(([, v]) => v === null)).toBe(true);
+  });
+
+  it("clears the readings when only a proxy in between answers", async () => {
+    server = "proxy";
+    await vi.advanceTimersByTimeAsync(25000);
+    expect(seen).toContainEqual(["navigation.speedOverGround", null]);
+  });
+
+  it("drops a server check still out when stopped", async () => {
+    server = "gone";
+    await vi.advanceTimersByTimeAsync(10000);
+    const fetchMock = vi.mocked(fetch);
+    const signal = fetchMock.mock.calls[0]?.[1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    client.stop();
+    expect(signal?.aborted).toBe(true);
   });
 
   it("clears an object's fields when the server sets it to null", () => {
