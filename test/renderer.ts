@@ -4,8 +4,9 @@
 // stale_s, and the tile beside it keeps its value. LVGL draws to a canvas
 // with no text to read, so the check compares the tile's pixels with
 // themselves: before any value, with one, and after it is gone. An on/off
-// tile (a toggle, a whole-number value in the renderer) keeps its state on
-// a null instead, as a cleared one would read as off.
+// tile (a toggle, a lamp, the autopilot's engaged state: whole-number
+// values in the renderer) keeps its state on a null instead, as a cleared
+// one would read as off.
 //
 // Node runs this file directly (type stripping): erasable TypeScript only.
 // CHROMIUM_PATH picks a browser other than the one Playwright installed.
@@ -20,6 +21,8 @@ interface Jlp {
   run(layout: unknown): string;
   float(path: string, v: number): void;
   int(path: string, v: number): void;
+  bool(path: string, v: boolean): void;
+  str(path: string, v: string): void;
   nul(path: string): void;
 }
 
@@ -43,6 +46,8 @@ window.jlp = {
   run: (l) => str(JSON.stringify(l), (p) => mod.UTF8ToString(mod._jlp_run_layout(p))),
   float: (path, v) => str(path, (p) => mod._jlp_set_value_float(p, v)),
   int: (path, v) => str(path, (p) => mod._jlp_set_value_int(p, v)),
+  bool: (path, v) => str(path, (p) => mod._jlp_set_value_bool(p, v ? 1 : 0)),
+  str: (path, v) => str(path, (p) => str(v, (t) => mod._jlp_set_value_string(p, t))),
   nul: (path) => str(path, (p) => mod._jlp_set_value_null(p)),
 };
 window.ready = true;
@@ -91,14 +96,47 @@ const layout = (staleS?: number): object => ({
   ],
 });
 
+// The other whole-number bindings in the firmware: a lamp on a value path
+// and the autopilot's engaged state (the heading tape's autopilot marker
+// reads the same subject as the autopilot widget).
+const onOffLayout = {
+  schema: 1,
+  name: "renderer check, on/off",
+  screens: [
+    {
+      id: "s",
+      title: "S",
+      widgets: [
+        {
+          type: "lamp",
+          id: "l",
+          label: "L",
+          bind: "test.d",
+          x: 10,
+          y: 10,
+          w: 140,
+          h: 120,
+        },
+        { type: "autopilot", id: "p", x: 155, y: 10, w: 320, h: 280 },
+      ],
+    },
+  ],
+};
+
 // A tile's pixels once two frames in a row agree, so a frame caught
 // mid-draw is not taken for the result.
-async function shot(page: Page, x: number, y = 10): Promise<string> {
+async function shot(
+  page: Page,
+  x: number,
+  y = 10,
+  width = 220,
+  height = 120,
+): Promise<string> {
   let last = "";
   for (let i = 0; i < 20; i++) {
     await page.waitForTimeout(150);
     const now = (
-      await page.screenshot({ clip: { x, y, width: 220, height: 120 } })
+      await page.screenshot({ clip: { x, y, width, height } })
     ).toString("base64");
     if (now === last) return now;
     last = now;
@@ -184,6 +222,33 @@ try {
   if ((await shot(page, 10, 160)) !== on)
     fail("a null changed an on/off tile; it should keep its state");
 
+  await run(onOffLayout);
+  const lampOff = await shot(page, 10, 10, 140, 120);
+  await set("test.d", 1, true);
+  const lampOn = await shot(page, 10, 10, 140, 120);
+  if (lampOn === lampOff) fail("switching a lamp on did not change it");
+  await set("test.d", null);
+  if ((await shot(page, 10, 10, 140, 120)) !== lampOn)
+    fail("a null changed a lamp; it should keep its state");
+  // a state the widget reads neither way, so only engaged decides
+  await page.evaluate(() => {
+    const j = (globalThis as unknown as { jlp: Jlp }).jlp;
+    j.str("steering.autopilot.mode", "compass");
+    j.str("steering.autopilot.state", "ready");
+    j.bool("steering.autopilot.engaged", false);
+  });
+  const standby = await shot(page, 155, 10, 320, 280);
+  await page.evaluate(() => {
+    const j = (globalThis as unknown as { jlp: Jlp }).jlp;
+    j.bool("steering.autopilot.engaged", true);
+  });
+  const engaged = await shot(page, 155, 10, 320, 280);
+  if (engaged === standby)
+    fail("engaging the autopilot did not change its widget");
+  await set("steering.autopilot.engaged", null);
+  if ((await shot(page, 155, 10, 320, 280)) !== engaged)
+    fail("a null changed the autopilot's engaged state; it should keep it");
+
   // a new layout with stale_s 2 s; the subjects keep their values
   await run(layout(2));
   await set("test.b", 7.5);
@@ -193,7 +258,7 @@ try {
   if ((await shot(page, 250)) !== emptyB)
     fail("a value older than stale_s still shows");
   console.log(
-    "renderer check: null and stale_s bring a tile back to its dash, an on/off tile keeps its state",
+    "renderer check: null and stale_s bring a tile back to its dash; a toggle, a lamp and the autopilot's engaged state keep theirs",
   );
 } finally {
   await browser.close();
