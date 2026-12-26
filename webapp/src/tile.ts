@@ -68,6 +68,11 @@ async function main(): Promise<void> {
   let appliedPollSeq = 0;
   let generation = 0;
   let unsubscribe: Unsubscribe | undefined;
+  // Object fields fed so far; the renderer keeps their values across a
+  // screen change, so a parent null after one still has to clear them.
+  const fed = new Set<string>();
+  // The subscription whose values reach the renderer; a newer one ends it.
+  let subscription = 0;
   let events: EventSource | null = null;
   let eventsFor = "";
   let notificationTimer: ReturnType<typeof setInterval> | undefined;
@@ -192,8 +197,12 @@ async function main(): Promise<void> {
     if (mine !== generation) return;
     const bound = boundPaths(layout);
     const paths = bound.filter((p) => p !== NOTIFICATIONS);
-    const fed = new Set<string>();
+    const sub = ++subscription;
     const u = await client.signalk.subscribe([...paths, MODE_PATH], (ev) => {
+      // a subscription a newer screen replaced feeds nothing, as its
+      // values and nulls would land on the newer screen's readings; the
+      // screen shown keeps its values while a reload is still loading
+      if (sub !== subscription) return;
       if (ev.path === MODE_PATH) {
         skNight = ev.value === "night";
         theme();

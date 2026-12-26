@@ -189,6 +189,12 @@ one before it moves the pin, and a release on the bundle it ships. A local
 bundle is staged on its exported names alone: run the check on it before
 you ship a build made with it.
 
+A release whose renderer fails that check is not published to npm, while
+its GitHub release stays. Running the publish again on the same tag
+builds the same commit, so it helps only with a passing check that failed
+for another reason (a network error); for a renderer that fails the
+check, fix the pin on `main` and let the next release ship it.
+
 ## Licence
 
 Apache License 2.0.
