@@ -10,7 +10,7 @@ import {
   type Unsubscribe,
 } from "signalk-plotterext-bus/extension";
 
-import { boundPaths, fieldValues, type Layout } from "../../src/layout.js";
+import { boundPaths, valueUpdates, type Layout } from "../../src/layout.js";
 import {
   fitTile,
   notificationRows,
@@ -192,23 +192,20 @@ async function main(): Promise<void> {
     if (mine !== generation) return;
     const bound = boundPaths(layout);
     const paths = bound.filter((p) => p !== NOTIFICATIONS);
+    const fed = new Set<string>();
     const u = await client.signalk.subscribe([...paths, MODE_PATH], (ev) => {
       if (ev.path === MODE_PATH) {
         skNight = ev.value === "night";
         theme();
         return;
       }
-      if (
-        typeof ev.value === "number" ||
-        typeof ev.value === "boolean" ||
-        typeof ev.value === "string" ||
-        ev.value === null
-      ) {
-        renderer?.setValue(ev.path, ev.value);
-      } else {
-        for (const [key, n] of fieldValues(ev.path, ev.value)) {
-          renderer?.setValue(key, n);
-        }
+      // the chartplotter's connection feeds these, so the page's own
+      // expiry of an unreachable server does not apply; a parent set to
+      // null still clears its fields, as on the page
+      for (const [key, v] of valueUpdates(ev.path, ev.value, fed)) {
+        if (v === null) fed.delete(key);
+        else fed.add(key);
+        renderer?.setValue(key, v);
       }
     });
     if (mine !== generation) {

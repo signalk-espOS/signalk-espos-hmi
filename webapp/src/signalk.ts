@@ -2,7 +2,7 @@
 // and REST for writes. The page runs on the server's own origin, so the
 // signed-in user's session applies to both.
 
-import { fieldValues } from "../../src/layout.js";
+import { valueUpdates } from "../../src/layout.js";
 import type { NotificationRow, SkScalar } from "./wasm.js";
 
 export interface SkHandlers {
@@ -296,34 +296,13 @@ export class SkClient {
           notificationsChanged = true;
         } else if (v.path === "environment.mode") {
           this.h.onMode(typeof v.value === "string" ? v.value : null);
-        } else if (
-          typeof v.value === "number" ||
-          typeof v.value === "boolean" ||
-          typeof v.value === "string"
-        ) {
-          this.value(v.path, v.value);
-        } else if (v.value === null) {
-          this.value(v.path, null);
-          // An object path set to null clears its fields too.
-          const prefix = `${v.path}#`;
-          for (const key of [...this.delivered]) {
-            if (key.startsWith(prefix)) this.value(key, null);
-          }
         } else {
-          for (const [key, n] of fieldValues(v.path, v.value)) {
+          for (const [key, n] of valueUpdates(
+            v.path,
+            v.value,
+            this.delivered,
+          )) {
             this.value(key, n);
-          }
-          // a field that was a number and now is null (or no number) is
-          // gone too, e.g. roll: null in navigation.attitude
-          if (typeof v.value === "object" && !Array.isArray(v.value)) {
-            for (const [field, m] of Object.entries(
-              v.value as Record<string, unknown>,
-            )) {
-              const key = `${v.path}#${field}`;
-              if (typeof m !== "number" && this.delivered.has(key)) {
-                this.value(key, null);
-              }
-            }
           }
         }
       }

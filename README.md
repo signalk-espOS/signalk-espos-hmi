@@ -42,7 +42,9 @@ reconnect (it lost the reading in a restart), and after a layout's
 closing counts as closed once 10 s pass without a message and the server
 then does not send its discovery document (`/signalk`) within 5 s; a
 proxy's error page does not count. So readings from a server out of reach
-turn to dashes 20 to 25 s after the last message. A stream that stalls on
+turn to dashes 20 to 25 s after the last message when that check fails;
+one that passes starts another 10 s wait, so a server lost just after it
+takes longer. A stream that stalls on
 a server that still answers is caught only by `stale_s`. On/off tiles (a toggle,
 a lamp, an autopilot's engaged state) keep their last state instead, as
 the panel does, since a cleared one would read as off.
@@ -103,7 +105,10 @@ press and hold an empty corner and pick **HMI tile** in the size that
 fits; press and hold the tile to choose the display and the screen. The
 tile shows only that screen's widgets, cut to their own size, so a screen
 made for the chart with one to four widgets fits best. Values come
-through the chartplotter's own Signal K connection. A tile shows values
+through the chartplotter's own Signal K connection, so the dashes for a
+server out of reach described above do not apply to a tile: there a
+reading clears when Signal K sends it as null (its fields with it) or
+after the layout's `stale_s`. A tile shows values
 only unless **Switch from the chart** is set, and then it switches as the
 chartplotter's signed-in user.
 
