@@ -2,7 +2,7 @@
 // and REST for writes. The page runs on the server's own origin, so the
 // signed-in user's session applies to both.
 
-import { fieldValues } from "../../src/layout.js";
+import { valueUpdates } from "../../src/layout.js";
 import type { NotificationRow, SkScalar } from "./wasm.js";
 
 export interface SkHandlers {
@@ -29,6 +29,18 @@ const NOTIFICATIONS = "notifications.";
 // up after the same time, and a hung call must not hold back the next one
 // (standby among them).
 const API_TIMEOUT_MS = 3000;
+// How long the socket may stay closed before the readings turn to dashes;
+// the panel waits as long (kStreamLostMs).
+const LOST_MS = 10000;
+// A socket can stay open in the browser after the link is gone, and quiet
+// paths send nothing either: after this long without a message the server
+// is asked for its discovery document over HTTP, and one that does not
+// send it in PROBE_MS counts as lost, as if the socket had closed.
+const QUIET_MS = 10000;
+const PROBE_MS = 5000;
+// After a reconnect the server sends the values it holds at once; a reading
+// it has not sent again by then is one it lost in a restart.
+const REPLAY_MS = 5000;
 const API_PREFIX = "/signalk/v2/api/";
 
 /**
@@ -76,6 +88,16 @@ export class SkClient {
   private closed = false;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly notifications = new Map<string, NotificationRow>();
+  // Keys handed to onValue, so a lost server can take them all back.
+  private readonly delivered = new Set<string>();
+  private lostTimer: ReturnType<typeof setTimeout> | null = null;
+  private quietTimer: ReturnType<typeof setTimeout> | null = null;
+  private probing: AbortController | null = null;
+  // Readings from before a drop that the server has not sent again yet,
+  // each with the time it goes. A deadline outlives the connection it was
+  // set on, so drops that come before it do not keep a lost reading alive.
+  private readonly unconfirmed = new Map<string, number>();
+  private replayTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly h: SkHandlers) {}
 
@@ -97,6 +119,11 @@ export class SkClient {
 
   stop(): void {
     this.closed = true;
+    if (this.lostTimer !== null) clearTimeout(this.lostTimer);
+    this.lostTimer = null;
+    this.endQuiet();
+    this.probing?.abort();
+    this.endReplay();
     if (this.retryTimer !== null) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.ws?.close();
@@ -114,12 +141,21 @@ export class SkClient {
     this.ws = ws;
     ws.onopen = () => {
       this.retry = 1000;
+      if (this.lostTimer !== null) clearTimeout(this.lostTimer);
+      this.lostTimer = null;
+      const due = performance.now() + REPLAY_MS;
+      for (const key of this.delivered) {
+        if (!this.unconfirmed.has(key)) this.unconfirmed.set(key, due);
+      }
+      this.armReplay();
       // Alarms cleared while the socket was down are never sent again.
       this.resetNotifications();
       this.h.onConnection(true);
       ws.send(this.subscribeMessage());
+      this.armQuiet(ws);
     };
     ws.onmessage = (ev: MessageEvent<string>) => {
+      this.armQuiet(ws);
       let msg: Delta;
       try {
         msg = JSON.parse(ev.data) as Delta;
@@ -128,14 +164,109 @@ export class SkClient {
       }
       if (Array.isArray(msg.updates)) this.delta(msg);
     };
-    ws.onclose = () => {
-      if (this.ws !== ws) return;
-      this.ws = null;
-      this.h.onConnection(false);
-      if (this.closed) return;
-      this.retryTimer = setTimeout(() => this.open(), this.retry);
-      this.retry = Math.min(this.retry * 2, 15000);
-    };
+    ws.onclose = () => this.dropped(ws);
+  }
+
+  private dropped(ws: WebSocket): void {
+    if (this.ws !== ws) return;
+    this.ws = null;
+    this.endQuiet();
+    this.h.onConnection(false);
+    if (this.closed) return;
+    // A short drop keeps the readings; a server gone for longer leaves
+    // dashes rather than values that look live, as on the panel.
+    this.lostTimer ??= setTimeout(() => {
+      this.lostTimer = null;
+      this.forget();
+    }, LOST_MS);
+    this.retryTimer = setTimeout(() => this.open(), this.retry);
+    this.retry = Math.min(this.retry * 2, 15000);
+  }
+
+  private endQuiet(): void {
+    if (this.quietTimer !== null) clearTimeout(this.quietTimer);
+    this.quietTimer = null;
+  }
+
+  /** Starts the quiet watch over again on every message. */
+  private armQuiet(ws: WebSocket): void {
+    this.endQuiet();
+    this.quietTimer = setTimeout(() => {
+      this.quietTimer = null;
+      void this.probe(ws);
+    }, QUIET_MS);
+  }
+
+  private async probe(ws: WebSocket): Promise<void> {
+    const ctl = new AbortController();
+    this.probing = ctl;
+    const t = setTimeout(() => ctl.abort(), PROBE_MS);
+    let up: boolean;
+    try {
+      // Signal K's own discovery document, not just any answer: a proxy in
+      // between may answer while the server is out of reach
+      const r = await fetch("/signalk", {
+        signal: ctl.signal,
+        cache: "no-store",
+      });
+      const doc = (await r.json()) as { endpoints?: unknown };
+      up = typeof doc.endpoints === "object" && doc.endpoints !== null;
+    } catch {
+      up = false;
+    } finally {
+      clearTimeout(t);
+      if (this.probing === ctl) this.probing = null;
+    }
+    // a message, a close or a stop meanwhile settled it already
+    if (this.closed || this.ws !== ws || this.quietTimer !== null) return;
+    if (up) {
+      this.armQuiet(ws);
+      return;
+    }
+    // close() on a dead link may not report back for a long time
+    this.dropped(ws);
+    ws.onclose = null;
+    ws.close();
+  }
+
+  /** Every value handed out goes back to none. */
+  private forget(): void {
+    for (const key of this.delivered) this.h.onValue(key, null);
+    this.delivered.clear();
+    this.endReplay();
+  }
+
+  private endReplay(): void {
+    if (this.replayTimer !== null) clearTimeout(this.replayTimer);
+    this.replayTimer = null;
+    this.unconfirmed.clear();
+  }
+
+  /** Runs the timer to the earliest deadline still owed. */
+  private armReplay(): void {
+    if (this.replayTimer !== null) clearTimeout(this.replayTimer);
+    this.replayTimer = null;
+    if (this.unconfirmed.size === 0) return;
+    const next = Math.min(...this.unconfirmed.values());
+    this.replayTimer = setTimeout(
+      () => {
+        this.replayTimer = null;
+        const now = performance.now();
+        const gone = [...this.unconfirmed]
+          .filter(([, due]) => due <= now)
+          .map(([key]) => key);
+        for (const key of gone) this.value(key, null);
+        this.armReplay();
+      },
+      Math.max(0, next - performance.now()),
+    );
+  }
+
+  private value(key: string, v: SkScalar): void {
+    this.unconfirmed.delete(key);
+    if (v === null) this.delivered.delete(key);
+    else this.delivered.add(key);
+    this.h.onValue(key, v);
   }
 
   private subscribeMessage(): string {
@@ -165,17 +296,13 @@ export class SkClient {
           notificationsChanged = true;
         } else if (v.path === "environment.mode") {
           this.h.onMode(typeof v.value === "string" ? v.value : null);
-        } else if (
-          typeof v.value === "number" ||
-          typeof v.value === "boolean" ||
-          typeof v.value === "string"
-        ) {
-          this.h.onValue(v.path, v.value);
-        } else if (v.value === null) {
-          this.h.onValue(v.path, null);
         } else {
-          for (const [key, n] of fieldValues(v.path, v.value)) {
-            this.h.onValue(key, n);
+          for (const [key, n] of valueUpdates(
+            v.path,
+            v.value,
+            this.delivered,
+          )) {
+            this.value(key, n);
           }
         }
       }

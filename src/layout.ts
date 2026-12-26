@@ -212,6 +212,39 @@ export function fieldValues(
   return out;
 }
 
+/** What a Signal K value sets, keyed as the renderer's subjects: a
+ *  scalar or null under its path, an object's numbers as "path#field".
+ *  A field fed before (`fed`) that the value no longer carries as a
+ *  number is cleared: every one for a null, else a field that turned
+ *  into something else (roll: null in navigation.attitude). */
+export function valueUpdates(
+  path: string,
+  value: unknown,
+  fed: ReadonlySet<string>,
+): Array<[string, string | number | boolean | null]> {
+  if (
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "string"
+  ) {
+    return [[path, value]];
+  }
+  if (value === null) {
+    const prefix = `${path}#`;
+    const out: Array<[string, null]> = [[path, null]];
+    for (const key of fed) if (key.startsWith(prefix)) out.push([key, null]);
+    return out;
+  }
+  const out: Array<[string, number | null]> = fieldValues(path, value);
+  if (typeof value === "object" && !Array.isArray(value)) {
+    for (const [field, m] of Object.entries(value as Record<string, unknown>)) {
+      const key = `${path}#${field}`;
+      if (typeof m !== "number" && fed.has(key)) out.push([key, null]);
+    }
+  }
+  return out;
+}
+
 /** Every Signal K path a layout reads: binds, sub-bars, the level widgets'
  *  second paths and the sailing instruments' fixed paths. */
 export function boundPaths(layout: Layout): string[] {

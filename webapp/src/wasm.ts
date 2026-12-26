@@ -77,6 +77,8 @@ interface ModuleOptions {
 type ModuleFactory = (opts: ModuleOptions) => Promise<JlpModule>;
 
 export class Renderer {
+  private warnedNull = false;
+
   private constructor(private readonly mod: JlpModule) {}
 
   /** True when the bundle takes touch and sends writes. */
@@ -187,6 +189,16 @@ export class Renderer {
     return fn(v) === 1;
   }
 
+  /** Whether a reading can go back to a dash; an older renderer keeps
+   *  the last value on screen. A whole-number binding keeps its last
+   *  state in any renderer, as 0 would read as off; in the firmware those
+   *  are the toggle, the lamp and the autopilot's engaged state (pilot,
+   *  heading tape), and no widget binds a Bool. test/renderer.ts holds
+   *  both to the pinned bundle. */
+  get canClear(): boolean {
+    return typeof this.mod._jlp_set_value_null === "function";
+  }
+
   /** Shows the screen with this id, as a tap on its tab would. */
   selectScreen(id: string): boolean {
     const fn = this.mod._jlp_select_screen?.bind(this.mod);
@@ -196,7 +208,12 @@ export class Renderer {
   setValue(path: string, v: SkScalar): void {
     this.withString(path, (p) => {
       if (v === null) {
-        this.mod._jlp_set_value_null?.(p);
+        if (this.mod._jlp_set_value_null) this.mod._jlp_set_value_null(p);
+        else if (!this.warnedNull) {
+          // An older renderer keeps the last reading on screen.
+          this.warnedNull = true;
+          console.warn("[jlp] this renderer cannot clear a reading");
+        }
         return;
       }
       if (typeof v === "boolean") {

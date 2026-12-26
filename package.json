@@ -24,7 +24,8 @@
     "format": "npm run prettier && npm run lint",
     "ci-lint": "npm run typecheck && eslint && prettier --check .",
     "prepublishOnly": "npm run build && npm test",
-    "test:integration": "node test/integration.ts"
+    "test:integration": "node test/integration.ts",
+    "test:renderer": "node test/renderer.ts"
   },
   "keywords": [
     "signalk-node-server-plugin",
@@ -75,6 +76,7 @@
     "eslint-config-prettier": "^10.1.8",
     "globals": "^17.14.0",
     "jiti": "^2.7.0",
+    "playwright": "^1.66.1",
     "prettier": "^3.10.1",
     "signalk-plotterext-bus": "^0.34.0",
     "typescript": "~6.0.3",

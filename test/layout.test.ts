@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   boundPaths,
+  valueUpdates,
   checkLayout,
   fieldValues,
   fixedPaths,
@@ -270,5 +271,34 @@ describe("fieldValues", () => {
     expect(fieldValues("a", 1)).toEqual([]);
     expect(fieldValues("a", [1, 2])).toEqual([]);
     expect(fieldValues("a", null)).toEqual([]);
+  });
+});
+
+describe("valueUpdates", () => {
+  const fed = new Set([
+    "navigation.attitude#roll",
+    "navigation.attitude#pitch",
+  ]);
+
+  it("sets a scalar under its path", () => {
+    expect(valueUpdates("a.b", 2, fed)).toEqual([["a.b", 2]]);
+    expect(valueUpdates("a.b", "x", fed)).toEqual([["a.b", "x"]]);
+  });
+
+  it("clears an object's fed fields with a null", () => {
+    expect(valueUpdates("navigation.attitude", null, fed)).toEqual([
+      ["navigation.attitude", null],
+      ["navigation.attitude#roll", null],
+      ["navigation.attitude#pitch", null],
+    ]);
+  });
+
+  it("clears a field that is no number any more", () => {
+    expect(
+      valueUpdates("navigation.attitude", { roll: null, pitch: 0.1 }, fed),
+    ).toEqual([
+      ["navigation.attitude#pitch", 0.1],
+      ["navigation.attitude#roll", null],
+    ]);
   });
 });

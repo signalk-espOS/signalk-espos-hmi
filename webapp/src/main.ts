@@ -21,9 +21,25 @@ const notice = document.getElementById("notice") as HTMLDivElement;
 const picker = document.getElementById("picker") as HTMLDivElement;
 const settingsRoot = document.getElementById("settings") as HTMLElement;
 
+// The connection's state stays on screen beside any other notice, which
+// may come and go while the server is gone.
+let rendererNote: string | null = null;
+let linkNote: string | null = null;
+let otherNote: string | null = null;
+function showNotes(): void {
+  const text = [rendererNote, linkNote, otherNote]
+    .filter((t) => t !== null)
+    .join(" · ");
+  notice.textContent = text;
+  notice.hidden = text === "";
+}
 function say(text: string | null): void {
-  notice.textContent = text ?? "";
-  notice.hidden = text === null;
+  otherNote = text;
+  showNotes();
+}
+function sayLink(text: string | null): void {
+  linkNote = text;
+  showNotes();
 }
 
 async function json<T>(url: string): Promise<T> {
@@ -86,7 +102,11 @@ async function run(): Promise<void> {
     onMeta: (p, m) => renderer.setMeta(p, m),
     onNotifications: (rows) => renderer.setNotifications(rows),
     onMode: (mode) => renderer.setTheme(mode === "night" ? "night" : "auto"),
-    onConnection: (up) => say(up ? null : "Connecting to Signal K…"),
+    onConnection: (up) => {
+      // a reconnect clears every other notice, as it always has
+      if (up) say(null);
+      sayLink(up ? null : "Connecting to Signal K…");
+    },
   });
 
   const renderer = await Renderer.load(
@@ -109,6 +129,14 @@ async function run(): Promise<void> {
         ? Promise.resolve(false)
         : sk.api(method, path, json, signal),
   );
+
+  // A renderer that cannot dash out a lost reading may show old values as
+  // if live, so the page says so for as long as it runs.
+  if (!renderer.canClear) {
+    rendererNote =
+      "This renderer cannot show a lost reading as a dash: update it";
+    showNotes();
+  }
 
   // A second screen at the helm can open on its own page: ?screen=<id>.
   // A new layout starts on its first screen, so the choice is made again.
@@ -136,10 +164,10 @@ async function run(): Promise<void> {
     if (remote !== null) {
       renderer.selectScreen(remote);
     } else if (screen) {
-      // Only this layout's warning is cleared; a connection notice stays.
+      // Only this layout's warning is cleared.
       const note = `Screen "${screen}" not shown`;
       if (!renderer.selectScreen(screen)) say(note);
-      else if (notice.textContent === note) say(null);
+      else if (otherNote === note) say(null);
     }
   };
   await show();
