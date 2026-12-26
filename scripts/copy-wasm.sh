@@ -43,7 +43,7 @@ usable() { grep -q '_jlp_set_value_null' "$1" && grep -aq 'stale_s' "$2"; }
 if ! required && [[ -f "${SRC}/jlp_wasm.js" && -f "${SRC}/jlp_wasm.wasm" ]]; then
   if usable "${SRC}/jlp_wasm.js" "${SRC}/jlp_wasm.wasm"; then
     cp -f "${SRC}/jlp_wasm.js" "${SRC}/jlp_wasm.wasm" "${DEST}/"
-    echo "[copy-wasm] copied the renderer from ${SRC}"
+    echo "[copy-wasm] copied the renderer from ${SRC}; npm run test:renderer checks it before you ship it"
     exit 0
   fi
   echo "[copy-wasm] ${SRC} holds a renderer without the null setter or stale_s; taking the pinned one" >&2

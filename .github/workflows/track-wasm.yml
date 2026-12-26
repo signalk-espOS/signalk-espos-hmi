@@ -45,16 +45,20 @@ env:
   PIN_FILE: scripts/copy-wasm.sh
 
 jobs:
-  bump:
+  # Works out the release to pin, with read access only.
+  target:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     permissions:
-      contents: write
-      pull-requests: write
-    env:
-      # A flag, because a step's `if` cannot read secrets.
-      APP_CONFIGURED: >-
-        ${{ vars.RELEASE_APP_CLIENT_ID != '' && secrets.RELEASE_APP_PRIVATE_KEY != '' }}
+      contents: read
+      pull-requests: read
+    outputs:
+      bump: ${{ steps.target.outputs.bump }}
+      tag: ${{ steps.target.outputs.tag }}
+      sha: ${{ steps.target.outputs.sha }}
+      current: ${{ steps.target.outputs.current }}
+      branch: ${{ steps.target.outputs.branch }}
+      base: ${{ steps.target.outputs.base }}
     steps:
       # The steps that run are the ones of the branch a manual run was
       # started from; an older branch lacks the bundle check below and could
@@ -122,7 +126,26 @@ jobs:
             echo "sha=$sha"
             echo "current=$current"
             echo "branch=$branch"
+            # the commit whose pin was read, so the later jobs check and
+            # change that one, not a newer one the branch moved to
+            echo "base=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
+
+  # Runs the new bundle with read access only, so nothing it or its test
+  # does can write to this repository; the pull request job opens one only
+  # for the commit checked here.
+  check:
+    needs: target
+    if: needs.target.outputs.bump == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.target.outputs.base }}
+          persist-credentials: false
 
       # A release whose bundle is missing, or that copy-wasm.sh refuses to
       # stage (no null setter or no stale_s), would turn the pull request red
@@ -134,9 +157,8 @@ jobs:
       # repository needs, which is fixed there; a run with a tag given by
       # hand can still move the pin to an older release that has both.
       - name: Check the bundle is there
-        if: steps.target.outputs.bump == 'true'
         env:
-          SHA: ${{ steps.target.outputs.sha }}
+          SHA: ${{ needs.target.outputs.sha }}
         run: |
           base="https://raw.githubusercontent.com/$WASM_REPO/$SHA/public"
           # into files: grep -q stopping early would fail curl under pipefail
@@ -153,13 +175,11 @@ jobs:
       # CI would (test/renderer.ts) before a pull request is opened and an
       # older usable one closed for it.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.target.outputs.bump == 'true'
         with:
           node-version: 24
       - name: Check the bundle in a browser
-        if: steps.target.outputs.bump == 'true'
         env:
-          JLP_WASM_REF: ${{ steps.target.outputs.sha }}
+          JLP_WASM_REF: ${{ needs.target.outputs.sha }}
           REQUIRE_WASM: "1"
         run: |
           npm ci --ignore-scripts
@@ -170,9 +190,29 @@ jobs:
             exit 1
           fi
 
+  bump:
+    needs: [target, check]
+    # also when nothing is to be opened or the check failed, so a pin pull
+    # request left over from an earlier run is still closed
+    if: ${{ !cancelled() && needs.target.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      # A flag, because a step's `if` cannot read secrets.
+      APP_CONFIGURED: >-
+        ${{ vars.RELEASE_APP_CLIENT_ID != '' && secrets.RELEASE_APP_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.target.outputs.base }}
+          persist-credentials: false
+
       - name: Get the App token
         id: app-token
-        if: steps.target.outputs.bump == 'true' && env.APP_CONFIGURED == 'true'
+        if: env.APP_CONFIGURED == 'true'
         continue-on-error: true
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
@@ -182,13 +222,13 @@ jobs:
           permission-pull-requests: write
 
       - name: Open the pull request
-        if: steps.target.outputs.bump == 'true'
+        if: needs.target.outputs.bump == 'true' && needs.check.result == 'success'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
-          TAG: ${{ steps.target.outputs.tag }}
-          SHA: ${{ steps.target.outputs.sha }}
-          CURRENT: ${{ steps.target.outputs.current }}
-          BRANCH: ${{ steps.target.outputs.branch }}
+          TAG: ${{ needs.target.outputs.tag }}
+          SHA: ${{ needs.target.outputs.sha }}
+          CURRENT: ${{ needs.target.outputs.current }}
+          BRANCH: ${{ needs.target.outputs.branch }}
           BASE: ${{ github.event.repository.default_branch }}
           HAVE_APP: ${{ steps.app-token.outputs.token != '' }}
         run: |
@@ -218,7 +258,6 @@ jobs:
       # one. Also on a run that opened nothing or failed later, so an older
       # one left over from an earlier run goes too.
       - name: Close superseded pin pull requests
-        if: ${{ !cancelled() && steps.target.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
         run: |

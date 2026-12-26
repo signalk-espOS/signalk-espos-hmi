@@ -34,9 +34,14 @@ Add `screen=<id>` to the address to open on one of the layout's screens
 second monitor that starts on the tanks. A new layout opens on that screen
 again.
 
-A reading the server stops sending shows a dash: when the page has been
-cut off from the server for 10 s, when the server sends null for it, and
-after a layout's `stale_s` without a new value. On/off tiles (a toggle,
+A reading the server stops sending shows a dash: when the page's
+connection to the server has been closed for 10 s, when the server sends
+null for it, and after a layout's `stale_s` without a new value. A
+connection that goes silent without closing counts as closed once 10 s
+pass without a message and the server then does not answer over HTTP
+within 5 s, so readings from a server out of reach turn to dashes after
+about 25 s. A stream that stalls on a server that still answers is caught
+only by `stale_s`. On/off tiles (a toggle,
 a lamp, an autopilot's engaged state) keep their last state instead, as
 the panel does, since a cleared one would read as off.
 
@@ -171,7 +176,10 @@ old readings as live.
 `npm run test:renderer` runs the staged renderer in Chromium (Playwright;
 `npx playwright install chromium` once, or `CHROMIUM_PATH` for another
 browser) and checks that a lost reading goes back to a dash, on a null and
-after `stale_s`. CI runs it on the pinned bundle.
+after `stale_s`. CI runs it on the pinned bundle, the pin tracker on a new
+one before it moves the pin, and a release on the bundle it ships. A local
+bundle is staged on its exported names alone: run the check on it before
+you ship a build made with it.
 
 ## Licence
 

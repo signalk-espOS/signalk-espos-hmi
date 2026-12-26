@@ -219,7 +219,7 @@ jobs:
       id-token: write # OIDC trusted publishing
       contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     # npm publish builds through prepublishOnly; a release must carry the
     # renderer, so copy-wasm.sh fails rather than ship without it.
     env:
@@ -240,6 +240,19 @@ jobs:
       - run: npm install -g npm@^11
 
       - run: npm ci
+
+      # The bundle this release ships must clear a lost reading and apply
+      # stale_s in a browser, not just carry the names copy-wasm.sh checks.
+      # A release from before the check (a manual re-run) has nothing to run.
+      - name: Check the renderer in a browser
+        run: |
+          if ! node -e 'process.exit(require("./package.json").scripts?.["test:renderer"] ? 0 : 1)'; then
+            echo "::notice::this release has no browser check of its renderer"
+            exit 0
+          fi
+          bash scripts/copy-wasm.sh
+          npx playwright install --with-deps chromium
+          npm run test:renderer
 
       - name: Publish to npm
         env:

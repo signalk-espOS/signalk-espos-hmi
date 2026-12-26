@@ -32,11 +32,29 @@ class FakeSocket {
 describe("SkClient", () => {
   let seen: Array<[string, SkScalar]>;
   let client: SkClient;
+  let probes: number;
+  let serverUp: boolean;
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.stubGlobal("WebSocket", FakeSocket);
     vi.stubGlobal("location", { protocol: "http:", host: "sk.local" });
+    probes = 0;
+    serverUp = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => {
+        probes++;
+        if (serverUp)
+          return Promise.resolve(new Response("busy", { status: 503 }));
+        // a link that is gone: no answer until the probe gives up
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new Error("aborted")),
+          );
+        });
+      }),
+    );
     seen = [];
     client = new SkClient({
       onValue: (p, v) => seen.push([p, v]),
@@ -117,6 +135,35 @@ describe("SkClient", () => {
       "navigation.attitude#roll",
       "navigation.speedOverGround",
     ]);
+  });
+
+  it("keeps quiet readings while the server answers, even with an error", async () => {
+    await vi.advanceTimersByTimeAsync(35000);
+    expect(probes).toBeGreaterThanOrEqual(3);
+    expect(seen).toEqual([]);
+  });
+
+  it("asks nothing while messages come", async () => {
+    for (let i = 0; i < 6; i++) {
+      await vi.advanceTimersByTimeAsync(5000);
+      FakeSocket.last?.deliver([
+        { path: "navigation.speedOverGround", value: 3.3 },
+      ]);
+    }
+    expect(probes).toBe(0);
+  });
+
+  it("clears the readings when an open socket goes silent", async () => {
+    const silent = FakeSocket.last;
+    serverUp = false;
+    // 10 s quiet, 5 s unanswered probe: lost; then the 10 s cutoff
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(seen).toEqual([]);
+    await vi.advanceTimersByTimeAsync(10000);
+    // the silent socket was given up and a new one dialled
+    expect(FakeSocket.last).not.toBe(silent);
+    expect(seen).toContainEqual(["navigation.speedOverGround", null]);
+    expect(seen.every(([, v]) => v === null)).toBe(true);
   });
 
   it("clears an object's fields when the server sets it to null", () => {
