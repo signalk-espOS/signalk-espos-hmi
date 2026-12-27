@@ -119,10 +119,13 @@ async function run(): Promise<void> {
         console.warn((err as Error).message),
       );
     },
-    (path) => {
-      if (display.readOnly) return;
-      if (!sk.ack(path)) say("Not connected: the alarm was not acknowledged");
-    },
+    display.readOnly
+      ? null
+      : (path) => {
+          if (!sk.ack(path)) {
+            say("Not connected: the alarm was not acknowledged");
+          }
+        },
     false,
     (method, path, json, signal) =>
       display.readOnly
@@ -137,6 +140,10 @@ async function run(): Promise<void> {
       "This renderer cannot show a lost reading as a dash: update it";
     showNotes();
   }
+
+  // A display is where alarms are seen, so it pops them over the layout. A
+  // chart tile does not: the chartplotter has its own.
+  renderer.setAlerts(true);
 
   // A second screen at the helm can open on its own page: ?screen=<id>.
   // A new layout starts on its first screen, so the choice is made again.

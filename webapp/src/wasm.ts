@@ -8,7 +8,12 @@ export type SkScalar = number | boolean | string | null;
 
 /** Called by the renderer when a widget wants to write a value. */
 export type PutHandler = (path: string, value: unknown) => void;
-/** Called by the renderer when the alert overlay's ACK is tapped. */
+/**
+ * Called by the renderer when the alert overlay's ACK is tapped. Without
+ * one the ACK holds on this display alone, and the renderer knows that no
+ * echo will come: it would take the alarm's next clear for that echo and
+ * keep the alarm after it quiet.
+ */
 export type AckHandler = (pathAfterPrefix: string) => void;
 /**
  * Called by the renderer for a REST call of a Signal K v2 API (the
@@ -39,6 +44,8 @@ interface JlpModule extends ChartModule {
   _jlp_set_value_null?(path: number): void;
   _jlp_set_path_meta(path: number, meta: number): void;
   _jlp_set_notifications(json: number): void;
+  // The alert overlay over the running layout; newer bundles only.
+  _jlp_set_alerts?(on: number): number;
   _jlp_set_theme?(mode: number): number;
   _jlp_pointer?(x: number, y: number, pressed: number): void;
   _jlp_set_read_only?(on: number): number;
@@ -62,7 +69,7 @@ interface ModuleOptions {
   print: (s: string) => void;
   printErr: (s: string) => void;
   jlpPut: (path: string, json: string) => void;
-  jlpAck: (pathAfterPrefix: string) => void;
+  jlpAck?: (pathAfterPrefix: string) => void;
   jlpApi?: ApiHandler;
   jlpTile: (
     chart: string,
@@ -91,7 +98,7 @@ export class Renderer {
     w: number,
     h: number,
     onPut: PutHandler,
-    onAck: AckHandler,
+    onAck: AckHandler | null,
     seeThrough = false,
     onApi?: ApiHandler,
   ): Promise<Renderer> {
@@ -117,7 +124,7 @@ export class Renderer {
           console.warn("[jlp] unreadable write for", path);
         }
       },
-      jlpAck: (p) => onAck(p),
+      ...(onAck ? { jlpAck: (p: string) => onAck(p) } : {}),
       ...(onApi ? { jlpApi: onApi } : {}),
       jlpTile: (c, t, z, x, y) => chart.jlpTile(c, t, z, x, y),
       jlpTargets: (rangeM) => chart.jlpTargets(rangeM),
@@ -158,6 +165,15 @@ export class Renderer {
    */
   setReadOnly(on: boolean): boolean {
     const fn = this.mod._jlp_set_read_only?.bind(this.mod);
+    return fn ? fn(on ? 1 : 0) === 1 : false;
+  }
+
+  /**
+   * Shows alarms over the layout as the panel does, for the levels the
+   * layout's `notifications` block names. False when the bundle cannot.
+   */
+  setAlerts(on: boolean): boolean {
+    const fn = this.mod._jlp_set_alerts?.bind(this.mod);
     return fn ? fn(on ? 1 : 0) === 1 : false;
   }
 

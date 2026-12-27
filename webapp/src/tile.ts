@@ -289,7 +289,7 @@ async function main(): Promise<void> {
           });
         },
         // An alarm is acknowledged where it is shown in full, not here.
-        () => undefined,
+        null,
         // The chart shows through around and behind the widgets.
         true,
         (method, path, json, signal) =>
