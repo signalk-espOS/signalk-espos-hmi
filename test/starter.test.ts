@@ -33,8 +33,26 @@ describe("findTanks", () => {
   it("names tanks by their name, else by type and id", () => {
     expect(findTanks(tanks)).toEqual([
       { path: "tanks.freshWater.0.currentLevel", label: "Bow" },
-      { path: "tanks.fuel.1.currentLevel", label: "fuel 1" },
+      { path: "tanks.fuel.1.currentLevel", label: "Fuel 1" },
     ]);
+  });
+
+  it("takes a given name, never the server's description", () => {
+    const description = "Fill level of the fuel tank, from 0 (empty) to 1";
+    expect(
+      findTanks({
+        fuel: {
+          "1": { currentLevel: { value: 0.8, meta: { description } } },
+          "2": {
+            currentLevel: {
+              value: 0.8,
+              meta: { description, displayName: "Day tank" },
+            },
+          },
+        },
+        freshWater: { "0": { currentLevel: { value: 0.5 } } },
+      }).map((t) => t.label),
+    ).toEqual(["Fresh water 0", "Fuel 1", "Day tank"]);
   });
 });
 

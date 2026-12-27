@@ -67,6 +67,12 @@ export function findSwitches(switches: unknown): SwitchInfo[] {
   return out.sort((a, b) => naturalCompare(a.path, b.path));
 }
 
+/** `freshWater` as "Fresh water". */
+function words(id: string): string {
+  const s = id.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 /** `tanks.<type>.<id>.currentLevel` leaves. */
 export function findTanks(tanks: unknown): TankInfo[] {
   const out: TankInfo[] = [];
@@ -77,10 +83,18 @@ export function findTanks(tanks: unknown): TankInfo[] {
       if (!isTree(tank) || !isTree(tank.currentLevel)) continue;
       const name = isTree(tank.name) ? tank.name.value : undefined;
       const fallback =
-        typeof name === "string" && name !== "" ? name : `${type} ${id}`;
+        typeof name === "string" && name !== "" ? name : `${words(type)} ${id}`;
+      // The server describes every level in a sentence of its own ("Fill
+      // level of the fuel tank, from 0 ..."), so only a name someone gave
+      // the path counts here.
+      const meta = tank.currentLevel.meta;
+      const given = isTree(meta) ? meta.displayName : undefined;
       out.push({
         path: `tanks.${type}.${id}.currentLevel`,
-        label: metaLabel(tank.currentLevel, fallback),
+        label:
+          typeof given === "string" && given.trim() !== ""
+            ? given.trim()
+            : fallback,
       });
     }
   }
