@@ -205,7 +205,9 @@ body {
 
 #settings fieldset.form {
   min-width: 0;
-  margin: 0;
+  /* the side margins stay auto, so it lines up with the heading */
+  margin-top: 0;
+  margin-bottom: 0;
   padding: 0;
   border: none;
 }
