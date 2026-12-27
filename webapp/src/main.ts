@@ -59,7 +59,10 @@ async function chooseDisplay(): Promise<DisplayInfo | null> {
   const wanted = new URLSearchParams(location.search).get("display");
   const match = displays.find((d) => d.id === wanted);
   if (match) return match;
-  if (displays.length === 1 && displays[0]) return displays[0];
+  // A chartplotter's pane was picked for one display: when that is gone, it
+  // asks again instead of showing another one's switches under its name.
+  const paneGone = wanted !== null && window.parent !== window;
+  if (!paneGone && displays.length === 1 && displays[0]) return displays[0];
   picker.replaceChildren(
     ...displays.map((d) => {
       const a = document.createElement("a");
