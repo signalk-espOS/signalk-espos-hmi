@@ -154,6 +154,23 @@ async function main(): Promise<void> {
           render();
         },
       ),
+      el("h2", { textContent: "Background" }),
+      choices(
+        [
+          { value: false, label: "See-through" },
+          { value: true, label: "Solid" },
+        ],
+        draft.solid,
+        (on) => {
+          draft.solid = on;
+          render();
+        },
+      ),
+      el("p", {
+        className: "hint",
+        textContent:
+          "See-through suits the chart, solid is easier to read in a side panel.",
+      }),
     );
     const save = el("button", {
       type: "button",
@@ -173,6 +190,7 @@ async function main(): Promise<void> {
           display: draft.display,
           screen,
           interactive: draft.interactive,
+          solid: draft.solid,
         })
         .then(() => client.call("ui.closePanel"))
         .catch((err: unknown) => {
