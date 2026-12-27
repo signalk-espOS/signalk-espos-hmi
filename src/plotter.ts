@@ -1,6 +1,9 @@
-// Layout tiles for chartplotters that host Plotter Extensions (apiVersion 1),
-// such as Freeboard-SK: a screen of an HMI display drawn by the same LVGL
-// renderer, in a widget area on the chart.
+// What this plugin offers chartplotters that host Plotter Extensions
+// (apiVersion 1), such as Freeboard-SK: a screen of an HMI display as a tile
+// on the chart, and a whole display beside the chart in a split screen. Both
+// are drawn by the same LVGL renderer as the helm page.
+
+import type { DisplayProfile } from "./config.js";
 
 /** Signal K serves the webapp's public/ here, to every user of the server. */
 export const WEBAPP_BASE = "/signalk-espos-hmi";
@@ -37,18 +40,23 @@ export interface PlotterManifest {
     type: "iframe";
     url: string;
     lifecycle: "onOpen";
+    /** Offered for the chartplotter's split screen, beside the chart. */
+    pane?: true;
   }[];
 }
 
-export function buildPlotterManifest(version: string): PlotterManifest {
+export function buildPlotterManifest(
+  version: string,
+  displays: readonly DisplayProfile[],
+): PlotterManifest {
   return {
-    name: "espOS HMI tiles",
+    name: "espOS HMI",
     description:
-      "A screen of an espOS HMI display on the chart: gauges, bars, values and switches drawn exactly as on the helm display and the espOS panel.",
+      "espOS HMI displays with the chart: one screen as a tile on it, or a whole display beside it. Gauges, bars, values and switches are drawn exactly as on the helm display and the espOS panel.",
     version,
     apiVersion: "1",
     requires: ["widgets", "panels.iframe", "signalk.stream"],
-    optional: ["signalk.put", "nightMode", "display"],
+    optional: ["signalk.put", "nightMode", "display", "panes"],
     widgets: TILE_SIZES.map((size) => ({
       id: `tile-${size}`,
       title: TILE_TITLES[size],
@@ -66,6 +74,16 @@ export function buildPlotterManifest(version: string): PlotterManifest {
         url: `${WEBAPP_BASE}/tile-config.html`,
         lifecycle: "onOpen",
       },
+      // The user picks from these by title, and the chartplotter remembers
+      // the choice by id: the display's address, which a rename keeps.
+      ...displays.map((d) => ({
+        id: `display-${d.id}`,
+        title: `HMI: ${d.name}`,
+        type: "iframe" as const,
+        url: `${WEBAPP_BASE}/?display=${encodeURIComponent(d.id)}`,
+        lifecycle: "onOpen" as const,
+        pane: true as const,
+      })),
     ],
   };
 }

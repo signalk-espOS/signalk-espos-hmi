@@ -233,6 +233,45 @@ describe("plugin", () => {
     ]);
   });
 
+  it("offers each display for the chartplotter's split screen", async () => {
+    const panes = async (): Promise<unknown[]> => {
+      const provider = providers.at(-1);
+      if (!provider) throw new Error("no provider");
+      const manifest = (await provider.methods.getResource(
+        "signalk-espos-hmi",
+      )) as PlotterManifest;
+      expect(manifest.optional).toContain("panes");
+      return manifest.panels.filter((p) => p.pane);
+    };
+    expect(await panes()).toEqual([
+      {
+        id: "display-helm",
+        title: "HMI: Helm",
+        type: "iframe",
+        url: "/signalk-espos-hmi/?display=helm",
+        lifecycle: "onOpen",
+        pane: true,
+      },
+    ]);
+    // Displays set up later are offered without a restart of the plugin.
+    await call(
+      "admin PUT /settings",
+      req(
+        {},
+        {
+          displays: [
+            { id: "helm", name: "Helm" },
+            { name: "Beside the chart", resolution: "704x1080" },
+          ],
+        },
+      ),
+    );
+    expect((await panes()).map((p) => (p as { title: string }).title)).toEqual([
+      "HMI: Helm",
+      "HMI: Beside the chart",
+    ]);
+  });
+
   it("saves nothing for a fresh install", () => {
     expect(saved).toBeUndefined();
   });

@@ -1,7 +1,10 @@
 import "./style.css";
 
+import { connectExtension } from "signalk-plotterext-bus/extension";
+
 import { boundPaths, type Layout } from "../../src/layout.js";
 import { fitBox, toDisplay, type Box } from "./fit.js";
+import { followLook, hostTheme, type ColorScheme } from "./host.js";
 import { runSettings } from "./settings.js";
 import { SkClient } from "./signalk.js";
 import { Renderer } from "./wasm.js";
@@ -97,11 +100,22 @@ async function run(): Promise<void> {
   place();
   addEventListener("resize", place);
 
+  // Beside a chart the page follows the chartplotter's look, on its own the
+  // boat's night mode.
+  let skNight = false;
+  let hostNight: boolean | null = null;
+  let hostScheme: ColorScheme = null;
+  const theme = (): void =>
+    renderer.setTheme(hostTheme(hostNight ?? skNight, hostScheme));
+
   const sk = new SkClient({
     onValue: (p, v) => renderer.setValue(p, v),
     onMeta: (p, m) => renderer.setMeta(p, m),
     onNotifications: (rows) => renderer.setNotifications(rows),
-    onMode: (mode) => renderer.setTheme(mode === "night" ? "night" : "auto"),
+    onMode: (mode) => {
+      skNight = mode === "night";
+      theme();
+    },
     onConnection: (up) => {
       // a reconnect clears every other notice, as it always has
       if (up) say(null);
@@ -129,6 +143,20 @@ async function run(): Promise<void> {
         ? Promise.resolve(false)
         : sk.api(method, path, json, signal),
   );
+
+  // In a chartplotter's split screen. Any other page may frame this one
+  // too: it never answers, and the display works as it does on its own.
+  if (window.parent !== window) {
+    connectExtension()
+      .then((client) =>
+        followLook(client, (night, scheme) => {
+          hostNight = night;
+          hostScheme = scheme;
+          theme();
+        }),
+      )
+      .catch(() => undefined);
+  }
 
   // A renderer that cannot dash out a lost reading may show old values as
   // if live, so the page says so for as long as it runs.

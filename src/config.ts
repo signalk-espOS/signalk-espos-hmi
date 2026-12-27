@@ -2,7 +2,11 @@
 // saved once, so everything goes through applyDefaults() and the schema's
 // defaults come from the same constants.
 
-/** Screen sizes a helm display is likely to have, largest first. */
+/**
+ * Screen sizes a helm display is likely to have, largest first, then the
+ * room Freeboard-SK's split view leaves beside the chart: 40 % of the
+ * screen's width as it opens, less the divider and the map's toolbar.
+ */
 export const RESOLUTIONS = [
   { id: "1920x1080", title: "1920 × 1080: Full HD helm monitor" },
   { id: "2560x1600", title: "2560 × 1600: large tablet" },
@@ -10,6 +14,8 @@ export const RESOLUTIONS = [
   { id: "1280x720", title: "1280 × 720: HD monitor" },
   { id: "1024x600", title: "1024 × 600: same as the 7 inch espOS panel" },
   { id: "800x480", title: "800 × 480: small Pi display" },
+  { id: "704x1080", title: "704 × 1080: beside the chart on Full HD" },
+  { id: "448x800", title: "448 × 800: beside the chart on 1280 × 800" },
 ] as const;
 
 export type ResolutionId = (typeof RESOLUTIONS)[number]["id"];

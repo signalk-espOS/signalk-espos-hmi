@@ -67,6 +67,8 @@ describe("starterLayout", () => {
       [1920, 1080],
       [1024, 600],
       [800, 480],
+      [704, 1080],
+      [448, 800],
     ] as const) {
       const l = starterLayout("Helm", w, h, many, findTanks(tanks));
       expect(checkLayout(l).ok).toBe(true);

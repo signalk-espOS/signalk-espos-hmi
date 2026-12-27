@@ -20,7 +20,7 @@ import {
 } from "./config.js";
 import { buildHello, type LayoutSource } from "./hello.js";
 import { checkLayout, type Layout } from "./layout.js";
-import { buildPlotterManifest } from "./plotter.js";
+import { buildPlotterManifest, type PlotterManifest } from "./plotter.js";
 import {
   panelScreens,
   pickScreen,
@@ -113,19 +113,21 @@ export default function (app: ServerAPI): Plugin {
   const displayRevs = new Map<string, number>();
   const revOf = (id: string): string =>
     `${settingsRev}:${displayRevs.get(id) ?? 0}`;
-  const plotterManifest = buildPlotterManifest(version);
-  const registerPlotterTiles = (): void => {
+  // Built per request: it lists the displays, which the settings change.
+  const plotterManifest = (): PlotterManifest =>
+    buildPlotterManifest(version, settings.displays);
+  const registerPlotterExtension = (): void => {
     const refuse = (): Promise<never> =>
-      Promise.reject(new Error(`${PLUGIN_ID} tiles are read-only`));
+      Promise.reject(new Error(`${PLUGIN_ID} is read-only for chartplotters`));
     try {
       app.registerResourceProvider({
         type: "plotterExtensions",
         methods: {
           listResources: () =>
-            Promise.resolve(running ? { [PLUGIN_ID]: plotterManifest } : {}),
+            Promise.resolve(running ? { [PLUGIN_ID]: plotterManifest() } : {}),
           getResource: (id: string) =>
             running && id === PLUGIN_ID
-              ? Promise.resolve(plotterManifest)
+              ? Promise.resolve(plotterManifest())
               : Promise.reject(
                   new Error(`No such plotterExtensions resource: ${id}`),
                 ),
@@ -134,7 +136,7 @@ export default function (app: ServerAPI): Plugin {
         },
       });
     } catch (err) {
-      app.error(`chartplotter tiles not offered: ${(err as Error).message}`);
+      app.error(`not offered to chartplotters: ${(err as Error).message}`);
     }
   };
 
@@ -560,7 +562,7 @@ export default function (app: ServerAPI): Plugin {
     start: (raw: unknown) => {
       running = true;
       run++;
-      registerPlotterTiles();
+      registerPlotterExtension();
       const parsed = parseSettings(raw);
       ({ settings, brokenLinks } = parsed);
       // Layouts are stored by address. One made from the name would move
