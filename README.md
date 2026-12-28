@@ -129,7 +129,9 @@ scales the picture. The panel firmware draws as before.
 The chart shows through a tile: the widgets are drawn as frosted glass
 at the chartplotter's panel opacity, and follow its light or dark theme
 and its night mode. That needs a renderer with `jlp_set_glass`; an older
-one draws solid tiles. Any layout can ask for the same look on a panel
+one draws solid tiles. In a side panel, such as Freeboard-SK's **Widgets**
+panel, nothing worth seeing shines through: set **Background** to **Solid**
+in the tile's settings there. Any layout can ask for the same look on a panel
 or a browser display with `theme.style: "glass"`.
 
 ## Beside the chart

@@ -126,9 +126,14 @@ describe("parseTileConfig", () => {
       display: "",
       screen: "",
       interactive: false,
+      solid: false,
     });
-    expect(
-      parseTileConfig({ display: "helm", screen: "x", interactive: true }),
-    ).toEqual({ display: "helm", screen: "x", interactive: true });
+    const stored = {
+      display: "helm",
+      screen: "x",
+      interactive: true,
+      solid: true,
+    };
+    expect(parseTileConfig(stored)).toEqual(stored);
   });
 });

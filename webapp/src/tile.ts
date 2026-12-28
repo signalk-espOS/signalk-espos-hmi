@@ -98,8 +98,12 @@ async function main(): Promise<void> {
       typeof d.panelOpacity === "number" && Number.isFinite(d.panelOpacity)
         ? Math.min(1, Math.max(MIN_GLASS, d.panelOpacity))
         : DEFAULT_GLASS;
-    renderer?.setGlass(glass);
+    applyGlass();
     theme();
+  };
+
+  const applyGlass = (): void => {
+    renderer?.setGlass(config.solid ? 1 : glass);
   };
 
   /** Sizes the canvas to the frame and the renderer's factor to the screen. */
@@ -241,8 +245,10 @@ async function main(): Promise<void> {
 
   const show = async (): Promise<void> => {
     const mine = ++generation;
-    config = parseTileConfig(await client.state.get());
+    const read = parseTileConfig(await client.state.get());
+    // An older answer that comes in late must not undo the newer settings.
     if (mine !== generation) return;
+    config = read;
     // Before the layout is read, so a push that fixes it reaches the tile.
     listen(config.display);
     if (config.display === "") {
@@ -295,7 +301,7 @@ async function main(): Promise<void> {
       if (mine !== generation) return;
     }
     // Before the layout, so it is built once and in glass.
-    renderer.setGlass(glass);
+    applyGlass();
     fit = null;
     place();
     renderer.setReadOnly(!(config.interactive && canPut));

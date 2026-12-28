@@ -12,6 +12,12 @@ export interface TileConfig {
   screen: string;
   /** Whether a tap on a switch or button writes to Signal K. */
   interactive: boolean;
+  /**
+   * Opaque widgets instead of glass. A host does not say where a tile
+   * stands: in a side panel nothing worth seeing shines through, and on a
+   * dark one a light theme's glass turns grey.
+   */
+  solid: boolean;
 }
 
 export function parseTileConfig(raw: Record<string, unknown>): TileConfig {
@@ -19,6 +25,7 @@ export function parseTileConfig(raw: Record<string, unknown>): TileConfig {
     display: typeof raw.display === "string" ? raw.display : "",
     screen: typeof raw.screen === "string" ? raw.screen : "",
     interactive: raw.interactive === true,
+    solid: raw.solid === true,
   };
 }
 
