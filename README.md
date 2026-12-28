@@ -92,6 +92,14 @@ A display set to **show values only** never switches anything, whoever
 taps it. Its tabs and swipes still change the screen; lists on it do not
 scroll.
 
+An alarm covers the lower half of the display with its message and an
+**ACK** button, for the levels the layout's **Alert overlay** in the
+designer names, as on an espOS panel. ACK acknowledges it on the server; on
+a display set to show values only it closes the message on that display
+alone. The page makes no sound, whatever the layout asks for. That needs a
+renderer with `jlp_set_alerts`; with an older one, alarms show only in the
+`notifications` and `alert` widgets.
+
 A `chart` widget draws the boat's charts and the AIS targets around it
 from [signalk-espos-charts](https://github.com/signalk-espOS/signalk-espos-charts)
 on the same server, as an espOS panel does. Without that plugin it shows
