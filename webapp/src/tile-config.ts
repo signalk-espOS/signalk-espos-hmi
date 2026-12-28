@@ -33,7 +33,8 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return e;
 }
 
-function choices<T>(
+function choices<T extends string | boolean>(
+  group: string,
   items: { value: T; label: string }[],
   selected: T,
   pick: (v: T) => void,
@@ -43,6 +44,7 @@ function choices<T>(
     { className: "choices" },
     ...items.map((item) => {
       const b = el("button", {
+        id: `${group}-${item.value}`,
         type: "button",
         className: "choice",
         textContent: item.label,
@@ -93,6 +95,7 @@ async function main(): Promise<void> {
       parts.push(
         el("h2", { textContent: "Display" }),
         choices(
+          "display",
           displays.map((d) => ({ value: d.id, label: d.name })),
           draft.display,
           (id) => {
@@ -113,6 +116,7 @@ async function main(): Promise<void> {
         : (screens[0]?.id ?? "");
       parts.push(
         choices(
+          "screen",
           screens.map((s) => ({
             value: s.id,
             label: `${s.title ?? s.id} · ${s.widgets.length}`,
@@ -144,6 +148,7 @@ async function main(): Promise<void> {
     parts.push(
       el("h2", { textContent: "Switches" }),
       choices(
+        "switches",
         [
           { value: false, label: "Show values only" },
           { value: true, label: "Switch from the chart" },
@@ -156,6 +161,7 @@ async function main(): Promise<void> {
       ),
       el("h2", { textContent: "Background" }),
       choices(
+        "background",
         [
           { value: false, label: "See-through" },
           { value: true, label: "Solid" },
@@ -173,6 +179,7 @@ async function main(): Promise<void> {
       }),
     );
     const save = el("button", {
+      id: "save",
       type: "button",
       className: "save",
       textContent: "Save",
@@ -211,7 +218,11 @@ async function main(): Promise<void> {
       );
     }
     parts.push(el("div", { className: "actions" }, cancel, save));
+    // The buttons are made anew, so the one in use hands its focus on: a
+    // keyboard user would otherwise start again from the top.
+    const focused = document.activeElement?.id;
     root.replaceChildren(...parts);
+    if (focused) document.getElementById(focused)?.focus();
   };
 
   await loadLayout();
