@@ -256,8 +256,10 @@ async function main(): Promise<void> {
 
   const show = async (): Promise<void> => {
     const mine = ++generation;
-    config = parseTileConfig(await client.state.get());
+    const read = parseTileConfig(await client.state.get());
+    // An older answer that comes in late must not undo the newer settings.
     if (mine !== generation) return;
+    config = read;
     // Before the layout is read, so a push that fixes it reaches the tile.
     listen(config.display);
     if (config.display === "") {
