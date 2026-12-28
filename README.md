@@ -124,6 +124,24 @@ and its night mode. That needs a renderer with `jlp_set_glass`; an older
 one draws solid tiles. Any layout can ask for the same look on a panel
 or a browser display with `theme.style: "glass"`.
 
+## Beside the chart
+
+Freeboard-SK 3.6 or later can show a whole display beside the chart, with
+its tabs, switches and alarms. Tick **Settings → Display → Enable split
+view** there, press the **Split view** button in the right-hand toolbar and
+pick **HMI:** and the display's name. The divider changes the width, the
+arrows under it swap the sides.
+
+The room beside the chart is narrow and tall, so a layout made for a wide
+helm screen gets small there. Add a display of its own under **Settings**
+with one of the sizes **beside the chart**, and design a layout for it: it
+is a target in the designer like any other display. Reload the chartplotter
+after adding or renaming a display.
+
+A display follows the chartplotter's light or dark theme and its night mode
+there. It switches as on its own page, unless it is set to **show values
+only**.
+
 ## Hardware
 
 A Raspberry Pi 5 or better, or any PC, with Chromium in kiosk mode:

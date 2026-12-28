@@ -15,6 +15,9 @@ and wires the renderer to Signal K.
 - `src/starter.ts`: the layout a display shows before a push.
 - `src/hello.ts`: the virtual `/hello` and the widget catalog.
 - `src/store.ts`: one layout file per display in the data directory.
+- `src/plotter.ts`: what a chartplotter is offered: screens as tiles on the
+  chart (`tile.ts`), displays beside it (`main.ts`); `host.ts` has the look
+  both take from it.
 - `webapp/src/`: the page. `wasm.ts` is the renderer bridge, `signalk.ts`
   the one WebSocket plus REST PUT, `fit.ts` the letterboxing.
 - `scripts/copy-wasm.sh`: stages the renderer at a pinned commit.

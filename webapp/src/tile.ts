@@ -11,6 +11,7 @@ import {
 } from "signalk-plotterext-bus/extension";
 
 import { boundPaths, valueUpdates, type Layout } from "../../src/layout.js";
+import { colorScheme, hostTheme, type ColorScheme } from "./host.js";
 import {
   fitTile,
   notificationRows,
@@ -81,30 +82,18 @@ async function main(): Promise<void> {
   const canPut = client.hasCapability("signalk.put");
   const hostHasNight = client.hasCapability("nightMode");
   const hostHasDisplay = client.hasCapability("display");
-  let hostScheme: "light" | "dark" | null = null;
+  let hostScheme: ColorScheme = null;
   let glass = DEFAULT_GLASS;
 
-  /** Night first, then the chartplotter's light or dark theme. */
-  const theme = (): void => {
-    const night = hostHasNight ? hostNight : skNight;
+  const theme = (): void =>
     renderer?.setTheme(
-      night
-        ? "night"
-        : hostScheme === "dark"
-          ? "dark"
-          : hostScheme === "light"
-            ? "day"
-            : "auto",
+      hostTheme(hostHasNight ? hostNight : skNight, hostScheme),
     );
-  };
 
   /** Takes the chartplotter's theme and panel opacity. */
   const followDisplay = (state: unknown): void => {
-    const d = state as { colorScheme?: unknown; panelOpacity?: unknown };
-    hostScheme =
-      d.colorScheme === "dark" || d.colorScheme === "light"
-        ? d.colorScheme
-        : null;
+    const d = state as { panelOpacity?: unknown };
+    hostScheme = colorScheme(state);
     glass =
       typeof d.panelOpacity === "number" && Number.isFinite(d.panelOpacity)
         ? Math.min(1, Math.max(MIN_GLASS, d.panelOpacity))
