@@ -124,7 +124,7 @@ export const WIDGET_CATALOG: Record<string, { fields: string[] }> = {
   heel: { fields: [...COMMON, "label", "warn_heel"] },
   performance: { fields: [...COMMON, "label", "display"] },
   rudder: { fields: [...COMMON, "label", "max"] },
-  autopilot: { fields: [...COMMON, "label", "modes", "heading_ref"] },
+  autopilot: { fields: [...COMMON, "label", "modes", "tack", "heading_ref"] },
   heading_tape: {
     fields: [...COMMON, "label", "heading_ref", "markers", "span"],
   },

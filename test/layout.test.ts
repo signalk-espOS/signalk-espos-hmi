@@ -207,7 +207,11 @@ describe("boundPaths of the sailing instruments", () => {
       "steering.autopilot.target",
       "steering.autopilot.engaged",
       "navigation.headingMagnetic",
+      "steering.autopilot.availableActions",
     ]);
+    expect(
+      fixedPaths({ type: "autopilot", id: "a", tack: false }),
+    ).not.toContain("steering.autopilot.availableActions");
     expect(fixedPaths({ type: "heading_tape", id: "t" })).toEqual([
       "navigation.headingMagnetic",
       "navigation.courseOverGroundMagnetic",
@@ -283,6 +287,12 @@ describe("valueUpdates", () => {
   it("sets a scalar under its path", () => {
     expect(valueUpdates("a.b", 2, fed)).toEqual([["a.b", 2]]);
     expect(valueUpdates("a.b", "x", fed)).toEqual([["a.b", "x"]]);
+  });
+
+  it("sets an array as its JSON text", () => {
+    expect(
+      valueUpdates("steering.autopilot.availableActions", ["tack"], fed),
+    ).toEqual([["steering.autopilot.availableActions", '["tack"]']]);
   });
 
   it("clears an object's fed fields with a null", () => {
