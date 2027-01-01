@@ -120,15 +120,29 @@ export function fixedPaths(w: LayoutWidget): string[] {
       if (target) out.push("performance.targetAngle");
       return out;
     }
-    case "autopilot":
+    case "autopilot": {
+      const mag = w.heading_ref !== "true";
       return [
         "steering.autopilot.state",
         "steering.autopilot.mode",
         "steering.autopilot.target",
         "steering.autopilot.engaged",
-        headingPath(w.heading_ref !== "true"),
+        headingPath(mag),
         ...(w.tack === false ? [] : ["steering.autopilot.availableActions"]),
+        "steering.rudderAngle",
+        "environment.wind.angleApparent",
+        mag
+          ? "navigation.course.calcValues.bearingMagnetic"
+          : "navigation.course.calcValues.bearingTrue",
+        "navigation.course.calcValues.distance",
+        "navigation.course.calcValues.crossTrackError",
+        "navigation.course.calcValues.timeToGo",
+        "navigation.course.activeRoute",
+        "steering.autopilot.target.headingMagnetic",
+        "steering.autopilot.target.headingTrue",
+        "navigation.magneticVariation",
       ];
+    }
     case "heading_tape":
     case "compass": {
       const tape = w.type === "heading_tape";

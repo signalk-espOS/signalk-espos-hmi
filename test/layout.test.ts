@@ -208,7 +208,20 @@ describe("boundPaths of the sailing instruments", () => {
       "steering.autopilot.engaged",
       "navigation.headingMagnetic",
       "steering.autopilot.availableActions",
+      "steering.rudderAngle",
+      "environment.wind.angleApparent",
+      "navigation.course.calcValues.bearingMagnetic",
+      "navigation.course.calcValues.distance",
+      "navigation.course.calcValues.crossTrackError",
+      "navigation.course.calcValues.timeToGo",
+      "navigation.course.activeRoute",
+      "steering.autopilot.target.headingMagnetic",
+      "steering.autopilot.target.headingTrue",
+      "navigation.magneticVariation",
     ]);
+    expect(
+      fixedPaths({ type: "autopilot", id: "a", heading_ref: "true" }),
+    ).toContain("navigation.course.calcValues.bearingTrue");
     expect(
       fixedPaths({ type: "autopilot", id: "a", tack: false }),
     ).not.toContain("steering.autopilot.availableActions");
