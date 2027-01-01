@@ -127,6 +127,7 @@ export function fixedPaths(w: LayoutWidget): string[] {
         "steering.autopilot.target",
         "steering.autopilot.engaged",
         headingPath(w.heading_ref !== "true"),
+        ...(w.tack === false ? [] : ["steering.autopilot.availableActions"]),
       ];
     case "heading_tape":
     case "compass": {
@@ -213,7 +214,9 @@ export function fieldValues(
 }
 
 /** What a Signal K value sets, keyed as the renderer's subjects: a
- *  scalar or null under its path, an object's numbers as "path#field".
+ *  scalar or null under its path, an array as its JSON text, as the
+ *  panel keeps it (the autopilot's available actions), an object's
+ *  numbers as "path#field".
  *  A field fed before (`fed`) that the value no longer carries as a
  *  number is cleared: every one for a null, else a field that turned
  *  into something else (roll: null in navigation.attitude). */
@@ -229,6 +232,7 @@ export function valueUpdates(
   ) {
     return [[path, value]];
   }
+  if (Array.isArray(value)) return [[path, JSON.stringify(value)]];
   if (value === null) {
     const prefix = `${path}#`;
     const out: Array<[string, null]> = [[path, null]];
@@ -236,7 +240,7 @@ export function valueUpdates(
     return out;
   }
   const out: Array<[string, number | null]> = fieldValues(path, value);
-  if (typeof value === "object" && !Array.isArray(value)) {
+  if (typeof value === "object") {
     for (const [field, m] of Object.entries(value as Record<string, unknown>)) {
       const key = `${path}#${field}`;
       if (typeof m !== "number" && fed.has(key)) out.push([key, null]);
