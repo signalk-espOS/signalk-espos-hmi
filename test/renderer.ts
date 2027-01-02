@@ -4,9 +4,9 @@
 // stale_s, and the tile beside it keeps its value. LVGL draws to a canvas
 // with no text to read, so the check compares the tile's pixels with
 // themselves: before any value, with one, and after it is gone. An on/off
-// tile (a toggle, a lamp, the autopilot's engaged state: whole-number
-// values in the renderer) keeps its state on a null instead, as a cleared
-// one would read as off.
+// tile (a toggle, a lamp: whole-number values in the renderer) greys out
+// on a null, as before its first value; the autopilot keeps its engaged
+// state, which its state and mode qualify.
 //
 // Node runs this file directly (type stripping): erasable TypeScript only.
 // CHROMIUM_PATH picks a browser other than the one Playwright installed.
@@ -219,8 +219,8 @@ try {
   const on = await shot(page, 10, 160);
   if (on === off) fail("switching a toggle on did not change it");
   await set("test.c", null);
-  if ((await shot(page, 10, 160)) !== on)
-    fail("a null changed an on/off tile; it should keep its state");
+  if ((await shot(page, 10, 160)) !== off)
+    fail("a null did not grey a toggle out as before its first value");
 
   await run(onOffLayout);
   const lampOff = await shot(page, 10, 10, 140, 120);
@@ -228,8 +228,8 @@ try {
   const lampOn = await shot(page, 10, 10, 140, 120);
   if (lampOn === lampOff) fail("switching a lamp on did not change it");
   await set("test.d", null);
-  if ((await shot(page, 10, 10, 140, 120)) !== lampOn)
-    fail("a null changed a lamp; it should keep its state");
+  if ((await shot(page, 10, 10, 140, 120)) !== lampOff)
+    fail("a null did not grey a lamp out as before its first value");
   // a state the widget reads neither way, so only engaged decides
   await page.evaluate(() => {
     const j = (globalThis as unknown as { jlp: Jlp }).jlp;
@@ -258,7 +258,7 @@ try {
   if ((await shot(page, 250)) !== emptyB)
     fail("a value older than stale_s still shows");
   console.log(
-    "renderer check: null and stale_s bring a tile back to its dash; a toggle, a lamp and the autopilot's engaged state keep theirs",
+    "renderer check: null and stale_s bring a tile back to its dash; a null greys a toggle and a lamp out; the autopilot keeps its engaged state",
   );
 } finally {
   await browser.close();

@@ -206,11 +206,10 @@ export class Renderer {
   }
 
   /** Whether a reading can go back to a dash; an older renderer keeps
-   *  the last value on screen. A whole-number binding keeps its last
-   *  state in any renderer, as 0 would read as off; in the firmware those
-   *  are the toggle, the lamp and the autopilot's engaged state (pilot,
-   *  heading tape), and no widget binds a Bool. test/renderer.ts holds
-   *  both to the pinned bundle. */
+   *  the last value on screen. A whole-number binding (a toggle, a value
+   *  lamp) greys out and takes no tap; the autopilot's engaged state
+   *  (pilot, heading tape) keeps its last value, and no widget binds a
+   *  Bool. test/renderer.ts holds both to the pinned bundle. */
   get canClear(): boolean {
     return typeof this.mod._jlp_set_value_null === "function";
   }
