@@ -21,9 +21,34 @@ interface DeltaValue {
 interface Delta {
   context?: unknown;
   updates?: { values?: DeltaValue[]; meta?: DeltaValue[] }[];
+  name?: unknown;
+  version?: unknown;
 }
 
 const NOTIFICATIONS = "notifications.";
+// What every page follows besides its own paths.
+const ALWAYS = ["notifications.*", "environment.mode"];
+// The first signalk-server release that ends a single subscription by its
+// subscriptionId (SignalK/signalk-server#3288). It says so only through its
+// version; earlier ones close the connection on such an unsubscribe.
+const IDS_SINCE: readonly [number, number] = [2, 39];
+
+/** True when a hello comes from a server that ends subscriptions by id. */
+export function endsSubscriptionsById(hello: {
+  name?: unknown;
+  version?: unknown;
+}): boolean {
+  if (hello.name !== "signalk-server" || typeof hello.version !== "string") {
+    return false;
+  }
+  const m = /^(\d+)\.(\d+)\./.exec(hello.version);
+  if (!m) return false;
+  const major = Number(m[1]);
+  const minor = Number(m[2]);
+  return (
+    major > IDS_SINCE[0] || (major === IDS_SINCE[0] && minor >= IDS_SINCE[1])
+  );
+}
 
 // A renderer call that outlasts this is reported failed: the panel gives
 // up after the same time, and a hung call must not hold back the next one
@@ -81,9 +106,17 @@ export async function skApi(
   }
 }
 
+function rows(paths: string[]): { path: string; policy: string }[] {
+  return paths.map((path) => ({ path, policy: "instant" }));
+}
+
 export class SkClient {
   private ws: WebSocket | null = null;
   private paths: string[] = [];
+  // The subscriptionId the page's own paths went out with on this socket.
+  private pageId: string | null = null;
+  private pageSeq = 0;
+  private serverIds = false;
   private retry = 1000;
   private closed = false;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -104,17 +137,27 @@ export class SkClient {
   /** Follows these paths from now on, replacing the previous set. */
   follow(paths: string[]): void {
     this.paths = paths;
-    this.resetNotifications();
-    // An open socket swaps its subscriptions; the server sends the last
-    // known values again. One still connecting subscribes when it opens.
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(
-        JSON.stringify({ context: "*", unsubscribe: [{ path: "*" }] }),
-      );
-      this.ws.send(this.subscribeMessage());
+    const ws = this.ws;
+    // One still connecting subscribes when it opens.
+    if (ws?.readyState !== WebSocket.OPEN) {
+      this.resetNotifications();
+      this.open();
       return;
     }
-    this.open();
+    // A server that ends a subscription by id swaps the page's paths alone;
+    // the alarms and the mode stay subscribed and are not sent again.
+    if (this.serverIds) {
+      if (this.pageId !== null) {
+        ws.send(JSON.stringify({ unsubscribe: [this.pageId] }));
+      }
+      this.subscribePage(ws);
+      return;
+    }
+    // Any other takes no unsubscribe but all of them, and then sends the
+    // last known values of everything subscribed again.
+    this.resetNotifications();
+    ws.send(JSON.stringify({ context: "*", unsubscribe: [{ path: "*" }] }));
+    this.subscribeAll(ws);
   }
 
   stop(): void {
@@ -139,6 +182,8 @@ export class SkClient {
       `${proto}//${location.host}/signalk/v1/stream?subscribe=none&sendMeta=all`,
     );
     this.ws = ws;
+    this.serverIds = false;
+    this.pageId = null;
     ws.onopen = () => {
       this.retry = 1000;
       if (this.lostTimer !== null) clearTimeout(this.lostTimer);
@@ -151,7 +196,7 @@ export class SkClient {
       // Alarms cleared while the socket was down are never sent again.
       this.resetNotifications();
       this.h.onConnection(true);
-      ws.send(this.subscribeMessage());
+      this.subscribeAll(ws);
       this.armQuiet(ws);
     };
     ws.onmessage = (ev: MessageEvent<string>) => {
@@ -163,6 +208,9 @@ export class SkClient {
         return;
       }
       if (Array.isArray(msg.updates)) this.delta(msg);
+      else if (typeof msg.version === "string") {
+        this.serverIds = endsSubscriptionsById(msg);
+      }
     };
     ws.onclose = () => this.dropped(ws);
   }
@@ -269,13 +317,27 @@ export class SkClient {
     this.h.onValue(key, v);
   }
 
-  private subscribeMessage(): string {
-    const subscribe = [
-      ...this.paths,
-      "notifications.*",
-      "environment.mode",
-    ].map((path) => ({ path, policy: "instant" }));
-    return JSON.stringify({ context: "vessels.self", subscribe });
+  private subscribeAll(ws: WebSocket): void {
+    ws.send(
+      JSON.stringify({ context: "vessels.self", subscribe: rows(ALWAYS) }),
+    );
+    this.subscribePage(ws);
+  }
+
+  /** The page's paths under an id of their own, which older servers ignore. */
+  private subscribePage(ws: WebSocket): void {
+    if (this.paths.length === 0) {
+      this.pageId = null;
+      return;
+    }
+    this.pageId = `page-${++this.pageSeq}`;
+    ws.send(
+      JSON.stringify({
+        context: "vessels.self",
+        subscriptionId: this.pageId,
+        subscribe: rows(this.paths),
+      }),
+    );
   }
 
   private resetNotifications(): void {
