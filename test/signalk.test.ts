@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SkClient } from "../webapp/src/signalk.js";
+import { endsSubscriptionsById, SkClient } from "../webapp/src/signalk.js";
+import type { NotificationRow } from "../webapp/src/wasm.js";
 import type { SkScalar } from "../webapp/src/wasm.js";
 
 class FakeSocket {
@@ -24,6 +25,16 @@ class FakeSocket {
     this.readyState = FakeSocket.OPEN;
     this.onopen?.();
   }
+  hello(version: string): void {
+    this.onmessage?.({
+      data: JSON.stringify({
+        name: "signalk-server",
+        version,
+        self: "vessels.urn:mrn:signalk:uuid:0",
+        roles: ["master", "main"],
+      }),
+    });
+  }
   deliver(values: Array<{ path: string; value: unknown }>): void {
     this.onmessage?.({ data: JSON.stringify({ updates: [{ values }] }) });
   }
@@ -31,6 +42,7 @@ class FakeSocket {
 
 describe("SkClient", () => {
   let seen: Array<[string, SkScalar]>;
+  let alarms: NotificationRow[][];
   let client: SkClient;
   let probes: number;
   let server: "up" | "gone" | "proxy";
@@ -62,10 +74,11 @@ describe("SkClient", () => {
       }),
     );
     seen = [];
+    alarms = [];
     client = new SkClient({
       onValue: (p, v) => seen.push([p, v]),
       onMeta: () => undefined,
-      onNotifications: () => undefined,
+      onNotifications: (rows) => alarms.push(rows),
       onMode: () => undefined,
       onConnection: () => undefined,
     });
@@ -209,5 +222,114 @@ describe("SkClient", () => {
       ["navigation.attitude#pitch", 0.2],
       ["navigation.attitude#roll", null],
     ]);
+  });
+
+  describe("changing the page", () => {
+    const sent = (): unknown[] =>
+      (FakeSocket.last?.sent ?? []).map((m) => JSON.parse(m) as unknown);
+    const alarm = (): void =>
+      FakeSocket.last?.deliver([
+        {
+          path: "notifications.engine.overTemperature",
+          value: { state: "alarm", message: "Engine hot" },
+        },
+      ]);
+
+    it("swaps only the page's paths on a server that ends them by id", () => {
+      FakeSocket.last?.hello("2.39.0");
+      alarm();
+      alarms = [];
+      if (FakeSocket.last) FakeSocket.last.sent = [];
+      client.follow(["environment.depth.belowKeel"]);
+      expect(sent()).toEqual([
+        { unsubscribe: ["page-1"] },
+        {
+          context: "vessels.self",
+          subscriptionId: "page-2",
+          subscribe: [
+            { path: "environment.depth.belowKeel", policy: "instant" },
+          ],
+        },
+      ]);
+      // the alarm stays, as the server does not send it again
+      expect(alarms).toEqual([]);
+    });
+
+    it("ends everything on a server without ids", () => {
+      FakeSocket.last?.hello("2.38.2");
+      alarm();
+      alarms = [];
+      if (FakeSocket.last) FakeSocket.last.sent = [];
+      client.follow(["environment.depth.belowKeel"]);
+      expect(sent()).toEqual([
+        { context: "*", unsubscribe: [{ path: "*" }] },
+        {
+          context: "vessels.self",
+          subscribe: [
+            { path: "notifications.*", policy: "instant" },
+            { path: "environment.mode", policy: "instant" },
+          ],
+        },
+        {
+          context: "vessels.self",
+          subscriptionId: "page-2",
+          subscribe: [
+            { path: "environment.depth.belowKeel", policy: "instant" },
+          ],
+        },
+      ]);
+      // the server sends the alarms again
+      expect(alarms).toEqual([[]]);
+    });
+
+    it("ends everything until the hello has been read", () => {
+      if (FakeSocket.last) FakeSocket.last.sent = [];
+      client.follow(["environment.depth.belowKeel"]);
+      expect(sent()[0]).toEqual({ context: "*", unsubscribe: [{ path: "*" }] });
+    });
+
+    it("forgets the server's ids when the socket reconnects", () => {
+      FakeSocket.last?.hello("2.39.0");
+      FakeSocket.last?.close();
+      vi.advanceTimersByTime(1000);
+      FakeSocket.last?.open();
+      if (FakeSocket.last) FakeSocket.last.sent = [];
+      client.follow(["environment.depth.belowKeel"]);
+      expect(sent()[0]).toEqual({ context: "*", unsubscribe: [{ path: "*" }] });
+    });
+
+    it("sends no page subscription for a page without paths", () => {
+      FakeSocket.last?.hello("2.39.0");
+      if (FakeSocket.last) FakeSocket.last.sent = [];
+      client.follow([]);
+      client.follow(["environment.depth.belowKeel"]);
+      expect(sent()).toEqual([
+        { unsubscribe: ["page-1"] },
+        {
+          context: "vessels.self",
+          subscriptionId: "page-2",
+          subscribe: [
+            { path: "environment.depth.belowKeel", policy: "instant" },
+          ],
+        },
+      ]);
+    });
+  });
+});
+
+describe("endsSubscriptionsById", () => {
+  it.each([
+    ["signalk-server", "2.39.0", true],
+    ["signalk-server", "2.40.0-beta.1", true],
+    ["signalk-server", "3.0.0", true],
+    ["signalk-server", "2.38.2", false],
+    ["signalk-server", "1.46.3", false],
+    ["another-server", "2.39.0", false],
+  ])("%s %s: %s", (name, version, ids) => {
+    expect(endsSubscriptionsById({ name, version })).toBe(ids);
+  });
+
+  it("reads a hello without a version as a server without ids", () => {
+    expect(endsSubscriptionsById({ name: "signalk-server" })).toBe(false);
   });
 });
