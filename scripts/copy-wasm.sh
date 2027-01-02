@@ -27,7 +27,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="${JLP_WASM_DIR:-${REPO_ROOT}/../espos-p4-cockpit-wasm/public}"
 DEST="${REPO_ROOT}/webapp/public/wasm"
-JLP_WASM_REF="${JLP_WASM_REF:-4e2363119e2de331e116289fe64c6672b7a3f845}"
+JLP_WASM_REF="${JLP_WASM_REF:-3d1716fdfdc456d10eef29134c44df7b3690d5d7}"
 RAW_BASE="${JLP_WASM_URL:-https://raw.githubusercontent.com/signalk-espOS/espos-p4-cockpit-wasm/${JLP_WASM_REF}/public}"
 
 flag="$(printf '%s' "${REQUIRE_WASM:-}" | tr '[:upper:]' '[:lower:]')"
