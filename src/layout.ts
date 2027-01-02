@@ -99,6 +99,15 @@ const AUTOPILOT_PATHS = [
   "steering.autopilot.state",
 ];
 
+// The target under names that say its reference, and the variation that
+// turns it into the other one: the firmware reads them to place the target
+// in the reference of heading_ref.
+const TARGET_REF_PATHS = [
+  "steering.autopilot.target.headingMagnetic",
+  "steering.autopilot.target.headingTrue",
+  "navigation.magneticVariation",
+];
+
 const headingPath = (mag: boolean): string =>
   mag ? "navigation.headingMagnetic" : "navigation.headingTrue";
 
@@ -138,9 +147,7 @@ export function fixedPaths(w: LayoutWidget): string[] {
         "navigation.course.calcValues.crossTrackError",
         "navigation.course.calcValues.timeToGo",
         "navigation.course.activeRoute",
-        "steering.autopilot.target.headingMagnetic",
-        "steering.autopilot.target.headingTrue",
-        "navigation.magneticVariation",
+        ...TARGET_REF_PATHS,
       ];
     }
     case "heading_tape":
@@ -174,7 +181,9 @@ export function fixedPaths(w: LayoutWidget): string[] {
             : "environment.wind.directionTrue",
         );
       }
-      if (tape && markers.includes("autopilot")) out.push(...AUTOPILOT_PATHS);
+      if (tape && markers.includes("autopilot")) {
+        out.push(...AUTOPILOT_PATHS, ...TARGET_REF_PATHS);
+      }
       return out;
     }
     case "heel":

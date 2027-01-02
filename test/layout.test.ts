@@ -230,6 +230,9 @@ describe("boundPaths of the sailing instruments", () => {
       "navigation.courseOverGroundMagnetic",
       "navigation.course.calcValues.bearingMagnetic",
       ...ap,
+      "steering.autopilot.target.headingMagnetic",
+      "steering.autopilot.target.headingTrue",
+      "navigation.magneticVariation",
     ]);
     expect(
       fixedPaths({
