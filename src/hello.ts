@@ -178,6 +178,8 @@ export const TAB_ICONS: readonly string[] = [
 
 export type LayoutSource = "stored" | "starter";
 
+export const BROWSER_SUBSCRIPTIONS = 1000;
+
 export interface Hello {
   schema: 1;
   name: string;
@@ -192,6 +194,7 @@ export interface Hello {
     tab_strip_labels: string[];
     themes: string[];
     stale_s: boolean;
+    subscriptions: number;
   };
   widgets: typeof WIDGET_CATALOG;
   read_only: boolean;
@@ -224,6 +227,10 @@ export function buildHello(
       themes: ["auto", "day", "dark", "night"],
       // The renderer runs the firmware's stale check for a layout's stale_s.
       stale_s: true,
+      // How many paths a screen may bind. A panel holds a fixed table; the
+      // page asks the server for every path on one WebSocket and has none,
+      // so a number no layout reaches keeps the designer from warning.
+      subscriptions: BROWSER_SUBSCRIPTIONS,
     },
     widgets: WIDGET_CATALOG,
     read_only: display.readOnly,

@@ -21,6 +21,10 @@ describe("buildHello", () => {
     expect(hello.display.stale_s).toBe(true);
   });
 
+  it("sets no panel's subscription limit", () => {
+    expect(hello.display.subscriptions).toBeGreaterThanOrEqual(1000);
+  });
+
   it("ends the firmware string with the version", () => {
     expect(hello.firmware).toMatch(/0\.1\.0$/);
   });
