@@ -46,10 +46,12 @@ turn to dashes 20 to 25 s after the last message when that check fails;
 one that passes starts another 10 s wait, so a server lost just after it
 takes longer. A stream that stalls on
 a server that still answers is caught only by `stale_s`. A toggle or a
-lamp greys out instead, as on the panel (after `stale_s` only when its
-path has a `meta.timeout` of its own), and a greyed toggle takes no
-tap. An autopilot keeps its last engaged state, since a cleared one
-would read as standby.
+lamp greys out instead, as on the panel, and a greyed toggle takes no
+tap. For these, `stale_s` only switches the expiry on: they grey out
+once their path's own positive `meta.timeout` passes without a value
+(with `stale_s` 10 and `meta.timeout` 60, after 60 s), and never from
+silence on a path without one or on an event path. An autopilot keeps
+its last engaged state, since a cleared one would read as standby.
 
 ### Screens and scenes over Signal K
 
