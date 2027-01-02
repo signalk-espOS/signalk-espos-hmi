@@ -45,9 +45,11 @@ proxy's error page does not count. So readings from a server out of reach
 turn to dashes 20 to 25 s after the last message when that check fails;
 one that passes starts another 10 s wait, so a server lost just after it
 takes longer. A stream that stalls on
-a server that still answers is caught only by `stale_s`. On/off tiles (a toggle,
-a lamp, an autopilot's engaged state) keep their last state instead, as
-the panel does, since a cleared one would read as off.
+a server that still answers is caught only by `stale_s`. A toggle or a
+lamp greys out instead, as on the panel (after `stale_s` only when its
+path has a `meta.timeout` of its own), and a greyed toggle takes no
+tap. An autopilot keeps its last engaged state, since a cleared one
+would read as standby.
 
 ### Screens and scenes over Signal K
 
